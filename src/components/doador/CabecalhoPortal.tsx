@@ -2,7 +2,9 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { Bell, LogOut, User } from "lucide-react";
+import { encerrarSessao } from "@/auth/sessao";
 import { Logo } from "@/components/layout/Logo";
 import { ListaAvisos } from "@/components/doador/ListaAvisos";
 import type { Aviso } from "@/models/portal";
@@ -11,6 +13,13 @@ export function CabecalhoPortal({ avisos }: { avisos: Aviso[] }) {
   const [avisosAbertos, setAvisosAbertos] = useState(false);
   const areaDoSino = useRef<HTMLDivElement>(null);
   const naoLidos = avisos.filter((aviso) => !aviso.lida).length;
+  const router = useRouter();
+
+  // Sair: apaga a sessão e volta para o login.
+  function sair() {
+    encerrarSessao();
+    router.replace("/doador/login");
+  }
 
   useEffect(() => {
     if (!avisosAbertos) return;
@@ -72,10 +81,14 @@ export function CabecalhoPortal({ avisos }: { avisos: Aviso[] }) {
           )}
         </div>
 
-        <Link href="/doador/login" className="ml-2 flex items-center gap-1.5 text-sm font-semibold text-vermelho-1">
+        <button
+          type="button"
+          onClick={sair}
+          className="ml-2 flex cursor-pointer items-center gap-1.5 text-sm font-semibold text-vermelho-1"
+        >
           Sair
           <LogOut size={16} aria-hidden />
-        </Link>
+        </button>
       </div>
     </header>
   );
