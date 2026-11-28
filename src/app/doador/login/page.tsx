@@ -3,16 +3,25 @@
 import Link from "next/link";
 import { useState } from "react";
 import type { FormEvent } from "react";
+import { useRouter } from "next/navigation";
+import { paginaInicial } from "@/auth/sessao";
 import { InputField } from "@/components/form/InputField";
 import { AuthSplit } from "@/components/layout/AuthSplit";
+import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
+import { mensagemDoErro } from "@/services/api";
+import { entrarComoDoador } from "@/services/authService";
+import { imagem } from "@/lib/imagem";
 
 export default function LoginDoador() {
   const [cpf, setCpf] = useState("");
   const [nascimento, setNascimento] = useState("");
   const [erros, setErros] = useState<{ cpf?: string; nascimento?: string }>({});
+  const [erroGeral, setErroGeral] = useState("");
+  const [enviando, setEnviando] = useState(false);
+  const router = useRouter();
 
-  function entrar(evento: FormEvent<HTMLFormElement>) {
+  async function entrar(evento: FormEvent<HTMLFormElement>) {
     evento.preventDefault(); // impede a página de recarregar
 
     const novosErros: { cpf?: string; nascimento?: string } = {};
@@ -20,9 +29,17 @@ export default function LoginDoador() {
     if (!nascimento) novosErros.nascimento = "Informe a data de nascimento.";
     setErros(novosErros);
 
-    if (Object.keys(novosErros).length === 0) {
-      // aqui vai entrar a chamada de login (Server Action + cookie).
-      console.log("Dados válidos:", { cpf, nascimento });
+    setErroGeral("");
+    if (Object.keys(novosErros).length > 0) return;
+
+    setEnviando(true);
+    try {
+      // O campo de data já entrega AAAA-MM-DD, que é o formato que o back espera.
+      const sessao = await entrarComoDoador(cpf, nascimento);
+      router.replace(paginaInicial(sessao.perfil));
+    } catch (erro) {
+      setErroGeral(mensagemDoErro(erro));
+      setEnviando(false);
     }
   }
 
@@ -30,7 +47,7 @@ export default function LoginDoador() {
     <AuthSplit
         titulo="Bem-vindo!"
         texto="Acompanhe seu histórico, veja quando pode doar de novo e confira o impacto de cada doação."
-        imagem="/img/login-doador.jpg"
+        imagem={imagem("/img/login-doador.jpg")}
     >
       <form onSubmit={entrar} className="flex flex-col gap-5" noValidate>
         <InputField
@@ -49,9 +66,11 @@ export default function LoginDoador() {
           erro={erros.nascimento}
         />
 
+        {erroGeral && <Alert tipo="erro">{erroGeral}</Alert>}
+
         <div className="flex flex-col items-center gap-4 pt-4">
-          <Button variante="primario" type="submit" className="w-64">
-            Entrar
+          <Button variante="primario" type="submit" className="w-64" disabled={enviando}>
+            {enviando ? "Entrando..." : "Entrar"}
           </Button>
           <p>
             Ainda não tem cadastro?{" "}

@@ -2,9 +2,14 @@
 
 import { useState } from "react";
 import type { FormEvent } from "react";
+import { useRouter } from "next/navigation";
+import { paginaInicial } from "@/auth/sessao";
 import { InputField } from "@/components/form/InputField";
 import { AuthSplit } from "@/components/layout/AuthSplit";
+import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
+import { mensagemDoErro } from "@/services/api";
+import { entrarComoEquipe } from "@/services/authService";
 
 const emailValido = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -12,8 +17,11 @@ export default function LoginAdmin() {
   const [email, setEmail] = useState("");
   const [senha, setSenha] = useState("");
   const [erros, setErros] = useState<{ email?: string; senha?: string }>({});
+  const [erroGeral, setErroGeral] = useState("");
+  const [enviando, setEnviando] = useState(false);
+  const router = useRouter();
 
-  function entrar(evento: FormEvent<HTMLFormElement>) {
+  async function entrar(evento: FormEvent<HTMLFormElement>) {
     evento.preventDefault(); // impede a página de recarregar
 
     const novosErros: { email?: string; senha?: string } = {};
@@ -22,9 +30,16 @@ export default function LoginAdmin() {
     if (!senha) novosErros.senha = "Informe a senha.";
     setErros(novosErros);
 
-    if (Object.keys(novosErros).length === 0) {
-      // TODO: aqui vai a chamada de login (Server Action + cookie).
-      console.log("Dados válidos:", { email });
+    setErroGeral("");
+    if (Object.keys(novosErros).length > 0) return;
+
+    setEnviando(true);
+    try {
+      const sessao = await entrarComoEquipe(email, senha);
+      router.replace(paginaInicial(sessao.perfil));
+    } catch (erro) {
+      setErroGeral(mensagemDoErro(erro));
+      setEnviando(false);
     }
   }
 
@@ -53,9 +68,11 @@ export default function LoginAdmin() {
           erro={erros.senha}
         />
 
+        {erroGeral && <Alert tipo="erro">{erroGeral}</Alert>}
+
         <div className="flex justify-center pt-4">
-          <Button variante="secundario" type="submit" className="w-64">
-            Entrar
+          <Button variante="secundario" type="submit" className="w-64" disabled={enviando}>
+            {enviando ? "Entrando..." : "Entrar"}
           </Button>
         </div>
       </form>

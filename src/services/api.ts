@@ -1,5 +1,7 @@
 // Ajudante que todos os services usam para falar com a API (sempre pelo gateway).
 
+import { encerrarSessao, lerSessao } from "@/auth/sessao";
+
 // true = dados de mentira. Só vira false quando a variável está escrita exatamente como "false".
 export const USAR_MOCK = process.env.NEXT_PUBLIC_USAR_MOCK !== "false";
 
@@ -48,10 +50,9 @@ export function esperar(milissegundos: number): Promise<void> {
   return new Promise((resolver) => setTimeout(resolver, milissegundos));
 }
 
+// O token vem do login (guardado em src/auth/sessao.ts).
 function pegarToken(): string | null {
-  // TODO (branch do login): ler o token do login de verdade.
-  // Por enquanto, um token de teste que fica só no .env.local.
-  return process.env.NEXT_PUBLIC_TOKEN_DE_TESTE ?? null;
+  return lerSessao()?.token ?? null;
 }
 
 interface OpcoesDaRequisicao {
@@ -82,6 +83,9 @@ export async function requisicao<T>(caminho: string, opcoes: OpcoesDaRequisicao 
   }
 
   if (!resposta.ok) {
+    // 401 com token = o token venceu (ou não vale mais). Apaga a sessão: as telas voltam para o login.
+    if (resposta.status === 401 && token) encerrarSessao();
+
     let detalhe = "";
     try {
       // Os serviços (NestJS) devolvem { message: "texto" } ou { message: ["texto 1", "texto 2"] }.

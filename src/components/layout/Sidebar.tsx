@@ -18,7 +18,8 @@ import {
 } from "lucide-react";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
+import { encerrarSessao } from "@/auth/sessao";
 import type { ItemMenu } from "@/auth/menus";
 import { Logo } from "./Logo";
 
@@ -46,6 +47,13 @@ interface SidebarProps {
 
 export function Sidebar({ itens, usuario }: SidebarProps) {
   const rotaAtual = usePathname(); // endereço da página aberta agora
+  const router = useRouter();
+
+  // Sair: apaga a sessão e volta para o login.
+  function sair() {
+    encerrarSessao();
+    router.replace("/admin/login");
+  }
 
   return (
     <aside className="sticky top-0 flex h-screen w-60 shrink-0 flex-col justify-between bg-branco px-5 py-10">
@@ -120,18 +128,18 @@ export function Sidebar({ itens, usuario }: SidebarProps) {
       <div className="flex flex-col gap-4">
         {/* Quem está logado: ajuda a conferir que está na conta certa */}
         <div className="border-t border-preto/15 pt-4">
-          <p className="font-semibold">{usuario.nome}</p>
+          <p className="break-words font-semibold">{usuario.nome}</p>
           <p className="text-sm text-preto/70">{usuario.cargo}</p>
         </div>
 
-        {/* TODO: trocar por uma ação de logout que apaga o cookie */}
-        <Link
-          href="/admin/login"
-          className="flex items-center gap-3 px-4 font-semibold text-vermelho-2"
+        <button
+          type="button"
+          onClick={sair}
+          className="flex cursor-pointer items-center gap-3 px-4 font-semibold text-vermelho-2"
         >
           <Power size={20} />
           Sair
-        </Link>
+        </button>
       </div>
     </aside>
   );
