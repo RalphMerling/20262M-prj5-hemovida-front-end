@@ -2,53 +2,70 @@
 
 import { Maximize2, Search, X } from "lucide-react";
 import { useState } from "react";
+import type { ReactNode } from "react";
+import { Alert } from "@/components/ui/Alert";
 import { Badge } from "@/components/ui/Badge";
 import { Button, ButtonLink } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { Modal } from "@/components/ui/Modal";
 import { Pagination } from "@/components/ui/Pagination";
 import { Table } from "@/components/ui/Table";
 import type { Coluna } from "@/components/ui/Table";
 import { Tabs } from "@/components/ui/Tabs";
 import type { ColetaConcluida, PacienteNaFila } from "@/data/mock";
+import { mensagemDoErro } from "@/services/api";
+import { cancelarDoacao } from "@/services/doacoesService";
 
 const POR_PAGINA = 5;
 
-type IdAba = "fila" | "concluidas";
+type IdAba = "fila" | "coleta" | "concluidas";
 
-const abas: { id: IdAba; rotulo: string }[] = [
-  { id: "fila", rotulo: "Aguardando triagem" },
-  { id: "concluidas", rotulo: "Coletas concluídas" },
-];
 
-const colunasFila: Coluna<PacienteNaFila>[] = [
-  {
-    titulo: "Nome",
-    largura: "22%",
-    render: (p) => (
-      <span className="block truncate" title={p.nome}>
-        {p.nome}
-      </span>
-    ),
-  },
-  { titulo: "CPF", largura: "20%", render: (p) => <span className="whitespace-nowrap">{p.cpf}</span> },
-  { titulo: "Tipo de doação", largura: "16%", render: (p) => p.tipoDoacao },
-  { titulo: "Tipo sanguíneo", largura: "14%", render: (p) => <Badge variante="sangue">{p.tipoSanguineo}</Badge> },
-  {
-    titulo: "Ações",
-    largura: "28%",
-    render: (p) => (
-      <span className="flex items-center gap-2">
-        <ButtonLink href={`/admin/triagem?id=${p.id}`} tamanho="sm">
-          Iniciar triagem
-        </ButtonLink>
-        <Button variante="cancelar" tamanho="sm" aria-label="Cancelar" title="Cancelar">
-          <X size={14} />
-        </Button>
-      </span>
-    ),
-  },
-];
+// O tipo sanguíneo é opcional no cadastro: vazio aparece como "Não informado".
+function Sangue({ valor }: { valor: string }) {
+  return valor ? <Badge variante="sangue">{valor}</Badge> : <span className="text-preto/50">Não informado</span>;
+}
+
+// Colunas das duas listas de pessoas (aguardando triagem e aguardando coleta).
+// Só muda o botão principal; o X (cancelar) é igual nas duas.
+function colunasDePessoas(
+  botaoPrincipal: (p: PacienteNaFila) => ReactNode,
+  aoCancelar: (p: PacienteNaFila) => void,
+): Coluna<PacienteNaFila>[] {
+  return [
+    {
+      titulo: "Nome",
+      largura: "22%",
+      render: (p) => (
+        <span className="block truncate" title={p.nome}>
+          {p.nome}
+        </span>
+      ),
+    },
+    { titulo: "CPF", largura: "20%", render: (p) => <span className="whitespace-nowrap">{p.cpf}</span> },
+    { titulo: "Tipo de doação", largura: "16%", render: (p) => p.tipoDoacao },
+    { titulo: "Tipo sanguíneo", largura: "14%", render: (p) => <Sangue valor={p.tipoSanguineo} /> },
+    {
+      titulo: "Ações",
+      largura: "28%",
+      render: (p) => (
+        <span className="flex items-center gap-2">
+          {botaoPrincipal(p)}
+          <Button
+            variante="cancelar"
+            tamanho="sm"
+            aria-label={`Cancelar doação de ${p.nome}`}
+            title="Cancelar"
+            onClick={() => aoCancelar(p)}
+          >
+            <X size={14} />
+          </Button>
+        </span>
+      ),
+    },
+  ];
+}
 
 // Etiqueta verde para coleta concluída e vermelha para cancelada.
 function EtiquetaStatus({ status }: { status: ColetaConcluida["status"] }) {
@@ -59,7 +76,7 @@ function EtiquetaStatus({ status }: { status: ColetaConcluida["status"] }) {
 const colunasResumo: Coluna<ColetaConcluida>[] = [
   {
     titulo: "Nome",
-    largura: "28%",
+    largura: "25%",
     render: (c) => (
       <span className="block truncate" title={c.nome}>
         {c.nome}
@@ -67,9 +84,9 @@ const colunasResumo: Coluna<ColetaConcluida>[] = [
     ),
   },
   { titulo: "CPF", largura: "22%", render: (c) => <span className="whitespace-nowrap">{c.cpf}</span> },
-  { titulo: "Tipo de doação", largura: "20%", render: (c) => c.tipoDoacao },
-  { titulo: "Tipo sanguíneo", largura: "15%", render: (c) => <Badge variante="sangue">{c.tipoSanguineo}</Badge> },
-  { titulo: "Status", largura: "15%", render: (c) => <EtiquetaStatus status={c.status} /> },
+  { titulo: "Tipo de doação", largura: "19%", render: (c) => c.tipoDoacao },
+  { titulo: "Tipo sanguíneo", largura: "14%", render: (c) => <Sangue valor={c.tipoSanguineo} /> },
+  { titulo: "Status", largura: "20%", render: (c) => <EtiquetaStatus status={c.status} /> },
 ];
 
 // Versão completa, usada dentro do modal.
@@ -85,7 +102,7 @@ const colunasCompletas: Coluna<ColetaConcluida>[] = [
   },
   { titulo: "CPF", largura: "13%", render: (c) => <span className="whitespace-nowrap">{c.cpf}</span> },
   { titulo: "Vol. coletado", largura: "9%", render: (c) => (c.volumeMl === null ? "---" : `${c.volumeMl} mL`) },
-  { titulo: "Tipo sanguíneo", largura: "9%", render: (c) => <Badge variante="sangue">{c.tipoSanguineo}</Badge> },
+  { titulo: "Tipo sanguíneo", largura: "9%", render: (c) => <Sangue valor={c.tipoSanguineo} /> },
   { titulo: "Tipo de doação", largura: "12%", render: (c) => c.tipoDoacao },
   { titulo: "Data e hora", largura: "14%", render: (c) => <span className="whitespace-nowrap">{c.dataHora}</span> },
   { titulo: "Código da bolsa", largura: "17%", render: (c) => <span className="whitespace-nowrap">{c.codigoBolsa}</span> },
@@ -186,16 +203,23 @@ function HistoricoColetas({ concluidas, aoFechar }: { concluidas: ColetaConcluid
 
 interface PainelFilaProps {
   fila: PacienteNaFila[];
+  aguardandoColeta: PacienteNaFila[];
   concluidas: ColetaConcluida[];
+  aoAtualizar: () => void; // chamado depois de cancelar alguém, para recarregar as listas
   className?: string;
 }
 
-export function PainelFila({ fila, concluidas, className = "" }: PainelFilaProps) {
+export function PainelFila({ fila, aguardandoColeta, concluidas, aoAtualizar, className = "" }: PainelFilaProps) {
   const [aba, setAba] = useState<IdAba>("fila");
   const [pagina, setPagina] = useState(1);
   const [buscando, setBuscando] = useState(false);
   const [termo, setTermo] = useState("");
   const [modalAberto, setModalAberto] = useState(false);
+
+  // O X: guarda quem está para ser cancelado até a pessoa confirmar.
+  const [paraCancelar, setParaCancelar] = useState<PacienteNaFila | null>(null);
+  const [cancelando, setCancelando] = useState(false);
+  const [erroCancelar, setErroCancelar] = useState("");
 
   // Sempre que muda a aba ou a busca, volta para a página 1.
   function trocarAba(nova: IdAba) {
@@ -211,16 +235,61 @@ export function PainelFila({ fila, concluidas, className = "" }: PainelFilaProps
     setBuscando(!buscando);
   }
 
+  async function confirmarCancelamento() {
+    if (!paraCancelar || cancelando) return; // evita cancelar duas vezes no clique duplo
+    setCancelando(true);
+    setErroCancelar("");
+    try {
+      await cancelarDoacao(paraCancelar.id);
+      aoAtualizar();
+    } catch (erro) {
+      setErroCancelar(mensagemDoErro(erro));
+    } finally {
+      setParaCancelar(null);
+      setCancelando(false);
+    }
+  }
+
+  const colunasFila = colunasDePessoas(
+    (p) => (
+      <ButtonLink href={`/admin/triagem?id=${p.id}`} tamanho="sm">
+        Iniciar triagem
+      </ButtonLink>
+    ),
+    setParaCancelar,
+  );
+  const colunasColeta = colunasDePessoas(
+    (p) => (
+      <ButtonLink href={`/admin/doacao?id=${p.id}`} tamanho="sm">
+        Retomar coleta
+      </ButtonLink>
+    ),
+    setParaCancelar,
+  );
+
+  // A aba "Aguardando coleta" mostra quantas pessoas estão nela, para ninguém ficar esquecido.
+  const abas: { id: IdAba; rotulo: string }[] = [
+    { id: "fila", rotulo: "Aguardando triagem" },
+    { id: "coleta", rotulo: aguardandoColeta.length > 0 ? `Aguardando coleta (${aguardandoColeta.length})` : "Aguardando coleta" },
+    { id: "concluidas", rotulo: "Concluídas" },
+  ];
+
   const filaFiltrada = fila.filter((p) => combinaComBusca(p.nome, p.cpf, termo));
+  const coletaFiltrada = aguardandoColeta.filter((p) => combinaComBusca(p.nome, p.cpf, termo));
   const concluidasFiltradas = concluidas.filter((c) => combinaComBusca(c.nome, c.cpf, termo));
 
-  const total = aba === "fila" ? filaFiltrada.length : concluidasFiltradas.length;
+  const total = aba === "fila" ? filaFiltrada.length : aba === "coleta" ? coletaFiltrada.length : concluidasFiltradas.length;
   const totalPaginas = Math.max(1, Math.ceil(total / POR_PAGINA));
+  // Depois de cancelar alguém a última página pode deixar de existir: nunca passa da última.
+  const paginaAtual = Math.min(pagina, totalPaginas);
+
   const textoVazio = termo.trim()
     ? "Nenhum resultado para a busca."
     : aba === "fila"
       ? "Ninguém aguardando triagem agora."
-      : "Nenhuma coleta concluída ainda.";
+      : aba === "coleta"
+        ? "Ninguém aguardando coleta agora."
+        : "Nenhuma coleta concluída ainda.";
 
   return (
     <Card className={`min-w-0 ${className}`}>
@@ -263,23 +332,39 @@ export function PainelFila({ fila, concluidas, className = "" }: PainelFilaProps
         </div>
       </div>
 
+      {erroCancelar && (
+        <div className="mb-4">
+          <Alert tipo="erro">{erroCancelar}</Alert>
+        </div>
+      )}
+
       {/* Altura mínima fixa: o card não encolhe quando a página tem poucos itens. */}
       <div className="min-h-[26rem]">
-        {aba === "fila" ? (
-          <Table colunas={colunasFila} dados={fatiar(filaFiltrada, pagina)} vazio={textoVazio} />
-        ) : (
-          <Table colunas={colunasResumo} dados={fatiar(concluidasFiltradas, pagina)} vazio={textoVazio} />
+        {aba === "fila" && <Table colunas={colunasFila} dados={fatiar(filaFiltrada, paginaAtual)} vazio={textoVazio} />}
+        {aba === "coleta" && <Table colunas={colunasColeta} dados={fatiar(coletaFiltrada, paginaAtual)} vazio={textoVazio} />}
+        {aba === "concluidas" && (
+          <Table colunas={colunasResumo} dados={fatiar(concluidasFiltradas, paginaAtual)} vazio={textoVazio} />
         )}
       </div>
 
       {/* Espaço reservado: a paginação some quando só há uma página, mas o espaço continua. */}
       <div className="min-h-[3.5rem]">
-        <Pagination paginaAtual={pagina} totalPaginas={totalPaginas} aoMudar={setPagina} />
+        <Pagination paginaAtual={paginaAtual} totalPaginas={totalPaginas} aoMudar={setPagina} />
       </div>
 
       <Modal aberto={modalAberto} aoFechar={() => setModalAberto(false)} titulo="Histórico de coletas" grande>
         {modalAberto && <HistoricoColetas concluidas={concluidas} aoFechar={() => setModalAberto(false)} />}
       </Modal>
+
+      <ConfirmDialog
+        aberto={paraCancelar !== null}
+        titulo={`Tirar ${paraCancelar?.nome ?? "a pessoa"} da fila?`}
+        descricao="A doação será cancelada."
+        textoCancelar="Não, voltar"
+        textoConfirmar="Sim, cancelar"
+        aoConfirmar={confirmarCancelamento}
+        aoCancelar={() => setParaCancelar(null)}
+      />
     </Card>
   );
 }

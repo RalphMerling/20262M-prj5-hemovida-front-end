@@ -68,9 +68,14 @@ function dataHoraBR(iso: string): string {
   return `${dia} ${hora}`;
 }
 
+// Quem está na fila, mais o código da bolsa (que o back já gera quando a doação é aberta).
+// O código só aparece na tela de coleta; no modo mock ele não existe e a tela inventa um.
+export type PacienteParaColeta = PacienteNaFila & { codigoBolsa?: string };
+
 // ATENÇÃO: aqui o "id" do paciente é o ID DA DOAÇÃO (não o do doador), porque é a doação que muda de estado.
-function paraPaciente(doacao: DoacaoApi): PacienteNaFila {
+function paraPaciente(doacao: DoacaoApi): PacienteParaColeta {
   return {
+    codigoBolsa: doacao.doacao_codigo_bolsa,
     id: doacao.doacao_id,
     nome: doacao.doador.doador_nome,
     cpf: formatarCpf(doacao.doador.doador_cpf),
@@ -155,7 +160,7 @@ export async function buscarParaTriagem(doacaoId: number): Promise<PacienteNaFil
   return (await listarFila()).find((p) => p.id === doacaoId) ?? null;
 }
 
-export async function buscarParaColeta(doacaoId: number): Promise<PacienteNaFila | null> {
+export async function buscarParaColeta(doacaoId: number): Promise<PacienteParaColeta | null> {
   if (USAR_MOCK) {
     await esperar(200);
     return filaTriagemMock.find((p) => p.id === doacaoId) ?? null;

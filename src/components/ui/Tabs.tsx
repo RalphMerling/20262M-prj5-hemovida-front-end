@@ -14,7 +14,7 @@ interface TabsProps<T extends string> {
 // Abas de texto (Aguardando triagem / Coletas concluídas). A página guarda qual está ativa.
 export function Tabs<T extends string>({ abas, ativa, aoMudar }: TabsProps<T>) {
   return (
-    <div role="tablist" className="flex gap-6">
+    <div role="tablist" className="flex gap-5">
       {abas.map((aba) => {
         const ativo = aba.id === ativa;
         return (
@@ -23,7 +23,7 @@ export function Tabs<T extends string>({ abas, ativa, aoMudar }: TabsProps<T>) {
             role="tab"
             aria-selected={ativo}
             onClick={() => aoMudar(aba.id)}
-            className={`cursor-pointer border-b-2 pb-1 font-titulo text-lg font-semibold transition ${
+            className={`cursor-pointer whitespace-nowrap border-b-2 pb-1 font-titulo text-base font-semibold transition ${
               ativo ? "border-azul-3 text-azul-2" : "border-transparent text-preto/50 hover:text-azul-1"
             }`}
           >

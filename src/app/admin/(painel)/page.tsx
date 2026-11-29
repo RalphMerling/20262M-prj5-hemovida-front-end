@@ -1,10 +1,15 @@
+"use client";
+
 import { ClipboardPlus, Hourglass, Stethoscope } from "lucide-react";
 import { BannerSaudacao } from "@/components/painel/BannerSaudacao";
 import { PainelFila } from "@/components/painel/PainelFila";
+import { useFilaDoPainel } from "@/components/painel/useFilaDoPainel";
+import { Alert } from "@/components/ui/Alert";
 import { Card } from "@/components/ui/Card";
 import { CartaoNumero } from "@/components/ui/CartaoNumero";
+import { GotaCarregando } from "@/components/ui/GotaCarregando";
 import { Rosquinha } from "@/components/ui/Rosquinha";
-import { coletasConcluidasMock, doacoesPorTipoMock, filaTriagemMock } from "@/data/mock";
+import { doacoesPorTipoMock } from "@/data/mock";
 
 const coresDasFatias = [
   "var(--color-vermelho-2)",
@@ -13,8 +18,10 @@ const coresDasFatias = [
 ];
 
 export default function InicioAdmin() {
-  // TODO: trocar os mocks pelas chamadas à API.
-  const fila = filaTriagemMock;
+  const { fila, aguardandoColeta, concluidas, carregando, erro, recarregar } = useFilaDoPainel();
+
+  // TODO: "Doadores registrados hoje", "Coletas concluídas hoje" e "Doações da semana" ainda são de mentira.
+  // O back ainda não tem rota de indicadores.
   const fatias = doacoesPorTipoMock.map((tipo, i) => ({ ...tipo, cor: coresDasFatias[i] }));
 
   return (
@@ -32,7 +39,25 @@ export default function InicioAdmin() {
         </div>
       </Card>
 
-      <PainelFila fila={fila} concluidas={coletasConcluidasMock} className="md:col-span-3 xl:col-span-2" />
+      {erro && (
+        <div className="md:col-span-3 xl:col-span-2">
+          <Alert tipo="erro">{erro}</Alert>
+        </div>
+      )}
+
+      {carregando ? (
+        <Card className="flex min-h-[26rem] items-center justify-center md:col-span-3 xl:col-span-2">
+          <GotaCarregando texto="Carregando fila..." />
+        </Card>
+      ) : (
+        <PainelFila
+          fila={fila}
+          aguardandoColeta={aguardandoColeta}
+          concluidas={concluidas}
+          aoAtualizar={recarregar}
+          className="md:col-span-3 xl:col-span-2"
+        />
+      )}
     </div>
   );
 }
