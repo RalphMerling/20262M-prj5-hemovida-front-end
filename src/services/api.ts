@@ -29,7 +29,8 @@ function mensagemPorStatus(status: number, detalhe: string): string {
     case 404:
       return detalhe || "Não encontrado.";
     case 409:
-      return "Já existe um cadastro com esse CPF.";
+      // O back explica o conflito (CPF repetido, doação em andamento, intervalo entre doações...).
+      return detalhe || "Essa ação conflita com algo que já existe.";
     case 429:
       return "Muitas tentativas em pouco tempo. Aguarde um minutinho e tente de novo.";
     case 502:
