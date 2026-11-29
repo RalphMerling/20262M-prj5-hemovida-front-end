@@ -1,4 +1,5 @@
 import { Check, X } from "lucide-react";
+import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { DIASTOLICA, PESO_MINIMO_KG, SISTOLICA, formatarDecimal, hemoglobinaMinima, lerNumero, lerPressao } from "@/lib/triagem";
@@ -59,12 +60,24 @@ interface PassoResultadoProps {
   sinais: SinaisVitais;
   perguntas: PerguntaTriagem[];
   resultado: ResultadoTriagem;
+  enviando?: boolean; // true enquanto o back registra a triagem
+  erro?: string; // erro do back ao registrar (ex.: a doação já foi cancelada)
   aoVoltar: () => void;
   aoFinalizar: () => void;
 }
 
 // Passo 3 da triagem: o veredito (apto ou inapto) e o resumo com tudo que foi preenchido.
-export function PassoResultado({ nome, genero, sinais, perguntas, resultado, aoVoltar, aoFinalizar }: PassoResultadoProps) {
+export function PassoResultado({
+  nome,
+  genero,
+  sinais,
+  perguntas,
+  resultado,
+  enviando = false,
+  erro = "",
+  aoVoltar,
+  aoFinalizar,
+}: PassoResultadoProps) {
   const { apto, pesoOk, sistolicaOk, diastolicaOk, hemoglobinaOk, respostasSim } = resultado;
   const palavras = concordancia[genero];
 
@@ -109,6 +122,9 @@ export function PassoResultado({ nome, genero, sinais, perguntas, resultado, aoV
             : `${palavras.artigo} ${nome} está temporariamente ${palavras.inapto} para doação.`}
         </p>
         {!apto && <p className="mx-auto mt-2 max-w-md text-sm text-vermelho-2">Motivo: {motivos.join("; ")}.</p>}
+        <p className="mx-auto mt-3 max-w-md text-xs text-preto/50">
+          Esta é uma prévia. O resultado oficial é confirmado pelo sistema ao registrar a triagem.
+        </p>
       </div>
 
       {/* O relatório clínico: uma linha para cada coisa conferida. */}
@@ -142,11 +158,19 @@ export function PassoResultado({ nome, genero, sinais, perguntas, resultado, aoV
         />
       </ul>
 
+      {erro && (
+        <div className="mt-6">
+          <Alert tipo="erro">{erro}</Alert>
+        </div>
+      )}
+
       <div className="mt-8 flex items-center justify-between gap-4 border-t border-preto/10 pt-6">
-        <Button variante="voltar" onClick={aoVoltar}>
+        <Button variante="voltar" onClick={aoVoltar} disabled={enviando}>
           Voltar
         </Button>
-        <Button onClick={aoFinalizar}>Finalizar triagem</Button>
+        <Button onClick={aoFinalizar} disabled={enviando}>
+          {enviando ? "Registrando..." : apto ? "Iniciar coleta" : "Finalizar triagem"}
+        </Button>
       </div>
     </Card>
   );

@@ -3,23 +3,22 @@
 import { Check } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useId, useState, useSyncExternalStore } from "react";
+import { useSessao } from "@/auth/GuardaDeRota";
 import { CabecalhoPaciente } from "@/components/painel/CabecalhoPaciente";
+import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { CaixaDestaque } from "@/components/ui/CaixaDestaque";
 import { Card } from "@/components/ui/Card";
 import { Modal } from "@/components/ui/Modal";
-import type { PacienteNaFila } from "@/data/mock";
 import { resumoDoPaciente } from "@/lib/paciente";
-import type { TipoDeDoacao } from "@/models/doacao";
+import type { ColetaRegistrada } from "@/models/doacao";
+import { mensagemDoErro } from "@/services/api";
+import { registrarColeta } from "@/services/doacoesService";
+import type { PacienteParaColeta } from "@/services/doacoesService";
 
-// MOCK
-const RESPONSAVEL_TECNICO = "Laura Machado Ferreira";
-
-const opcoesDeTipo: { valor: TipoDeDoacao; titulo: string; descricao: string }[] = [
-  { valor: "Sangue Total", titulo: "Sangue total", descricao: "Padrão" },
-  { valor: "Aférese", titulo: "Aférese", descricao: "Plaquetas" },
-  { valor: "Autóloga", titulo: "Autóloga", descricao: "Para o próprio doador" },
-];
+// O back aceita de 100 a 1000 mL (o padrão é 450).
+const VOLUME_MINIMO = 100;
+const VOLUME_MAXIMO = 1000;
 
 const assinar = () => () => {};
 const horaAgora = () => new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
@@ -33,29 +32,44 @@ function InfoFixa({ rotulo, valor }: { rotulo: string; valor: string }) {
   );
 }
 
-export function DoacaoFluxo({ paciente }: { paciente: PacienteNaFila }) {
+export function DoacaoFluxo({ paciente }: { paciente: PacienteParaColeta }) {
   const router = useRouter();
   const idVolume = useId();
+  // O responsável técnico é quem está logado e vai registrar a coleta (o back também guarda quem foi).
+  const responsavel = useSessao().nome;
 
-  const [tipo, setTipo] = useState<TipoDeDoacao>("Sangue Total");
   const [volume, setVolume] = useState("");
   const [tentouFinalizar, setTentouFinalizar] = useState(false);
-  const [concluida, setConcluida] = useState(false);
+  const [enviando, setEnviando] = useState(false);
+  const [erroEnvio, setErroEnvio] = useState("");
+  // Só existe depois que o back registrou a coleta.
+  const [registrada, setRegistrada] = useState<ColetaRegistrada | null>(null);
 
   const horario = useSyncExternalStore(assinar, horaAgora, () => "--:--");
 
-  // MOCK
-  const codigoBolsa = `BLS-2026-${String(paciente.id).padStart(4, "0")}`;
+  // Em modo real o código vem do back. No mock ele não existe, então inventamos um.
+  const codigoBolsa = paciente.codigoBolsa ?? `BLS-2026-${String(paciente.id).padStart(4, "0")}`;
 
   const volumeNumero = Number(volume);
-  const erroVolume = tentouFinalizar && !(volumeNumero > 0) ? "Informe o volume coletado em mL." : undefined;
+  const volumeValido = volumeNumero >= VOLUME_MINIMO && volumeNumero <= VOLUME_MAXIMO;
+  const erroVolume = tentouFinalizar && !volumeValido ? `Informe o volume coletado, de ${VOLUME_MINIMO} a ${VOLUME_MAXIMO} mL.` : undefined;
 
-  function finalizar() {
-    if (!(volumeNumero > 0)) {
+  // Grava a coleta no back: a doação vira "concluída".
+  async function finalizar() {
+    if (enviando) return; // evita registrar duas vezes no clique duplo
+    if (!volumeValido) {
       setTentouFinalizar(true);
       return;
     }
-    setConcluida(true);
+    setErroEnvio("");
+    setEnviando(true);
+    try {
+      setRegistrada(await registrarColeta(paciente.id, volumeNumero));
+    } catch (erro) {
+      setErroEnvio(mensagemDoErro(erro));
+    } finally {
+      setEnviando(false);
+    }
   }
 
   return (
@@ -64,15 +78,7 @@ export function DoacaoFluxo({ paciente }: { paciente: PacienteNaFila }) {
 
       <CabecalhoPaciente
         doador={resumoDoPaciente(paciente)}
-        destaque={
-          <div className="flex gap-3">
-            <CaixaDestaque rotulo="Tipo sanguíneo">{paciente.tipoSanguineo}</CaixaDestaque>
-            <CaixaDestaque rotulo="Estado de aptidão" tom="sucesso" tamanho="medio">
-              <Check size={22} strokeWidth={3} aria-hidden />
-              Apto para coleta
-            </CaixaDestaque>
-          </div>
-        }
+        destaque={<CaixaDestaque rotulo="Tipo sanguíneo">{paciente.tipoSanguineo || "Não informado"}</CaixaDestaque>}
       />
 
       <Card>
@@ -85,43 +91,7 @@ export function DoacaoFluxo({ paciente }: { paciente: PacienteNaFila }) {
 
             <InfoFixa rotulo="Código da bolsa (ID único)" valor={codigoBolsa} />
 
-            <fieldset>
-              <legend className="mb-2 font-bold text-azul-1">Tipo de doação</legend>
-              <div className="grid gap-3">
-                {opcoesDeTipo.map((opcao) => {
-                  const marcada = tipo === opcao.valor;
-                  return (
-                    <label
-                      key={opcao.valor}
-                      className={`flex cursor-pointer items-center justify-between gap-4 rounded-2xl border px-4 py-3 transition focus-within:ring-2 focus-within:ring-azul-3 ${
-                        marcada ? "border-azul-2 bg-azul-3/30" : "border-preto/10 hover:border-azul-2/50"
-                      }`}
-                    >
-                      <input
-                        type="radio"
-                        name="tipo-doacao"
-                        value={opcao.valor}
-                        checked={marcada}
-                        onChange={() => setTipo(opcao.valor)}
-                        className="sr-only"
-                      />
-                      <span>
-                        <span className="block font-semibold">{opcao.titulo}</span>
-                        <span className="block text-sm text-preto/60">{opcao.descricao}</span>
-                      </span>
-                      <span
-                        aria-hidden
-                        className={`flex h-6 w-6 items-center justify-center rounded-full ${
-                          marcada ? "bg-azul-2 text-branco" : "border border-preto/20"
-                        }`}
-                      >
-                        {marcada && <Check size={14} strokeWidth={3} />}
-                      </span>
-                    </label>
-                  );
-                })}
-              </div>
-            </fieldset>
+            <InfoFixa rotulo="Tipo de doação" valor={paciente.tipoDoacao} />
           </section>
 
           <section className="space-y-6">
@@ -156,21 +126,29 @@ export function DoacaoFluxo({ paciente }: { paciente: PacienteNaFila }) {
             </div>
 
             <InfoFixa rotulo="Horário da coleta" valor={horario} />
-            <InfoFixa rotulo="Responsável técnico" valor={RESPONSAVEL_TECNICO} />
+            <InfoFixa rotulo="Responsável técnico" valor={responsavel} />
           </section>
         </div>
 
+        {erroEnvio && (
+          <div className="mt-6">
+            <Alert tipo="erro">{erroEnvio}</Alert>
+          </div>
+        )}
+
         <div className="mt-8 flex items-center justify-between gap-4 border-t border-preto/10 pt-6">
-          <Button variante="voltar" onClick={() => router.push("/admin")}>
+          <Button variante="voltar" onClick={() => router.push("/admin")} disabled={enviando}>
             Voltar
           </Button>
-          <Button onClick={finalizar}>Finalizar coleta</Button>
+          <Button onClick={finalizar} disabled={enviando}>
+            {enviando ? "Registrando..." : "Finalizar coleta"}
+          </Button>
         </div>
       </Card>
 
       {/* Fechar esta janela (botão, X, Esc ou clique no fundo) leva para o Início, para não registrar duas vezes. */}
       <Modal
-        aberto={concluida}
+        aberto={registrada !== null}
         aoFechar={() => router.push("/admin")}
         titulo="Coleta registrada"
         pequeno
@@ -181,7 +159,7 @@ export function DoacaoFluxo({ paciente }: { paciente: PacienteNaFila }) {
         }
       >
         <p className="mb-6 text-preto/70">
-          Bolsa {codigoBolsa} registrada com {volumeNumero} mL ({tipo.toLowerCase()}).
+          Bolsa {registrada?.codigoBolsa} registrada com {registrada?.volumeMl} mL ({paciente.tipoDoacao.toLowerCase()}).
         </p>
         <Button onClick={() => router.push("/admin")}>Voltar para o início</Button>
       </Modal>
