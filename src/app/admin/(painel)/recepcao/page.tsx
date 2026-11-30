@@ -17,10 +17,19 @@ import { Modal } from "@/components/ui/Modal";
 import type { DoadorComHistorico, ItemHistorico } from "@/data/mock";
 import { formatarDataBR } from "@/lib/formatadores";
 import { diasParaProximaDoacao, intervaloEmDias } from "@/lib/regras";
+import { TIPOS_DE_DOACAO } from "@/models/doacao";
+import type { TipoDeDoacao } from "@/models/doacao";
 import type { Doador } from "@/models/doador";
 import { mensagemDoErro } from "@/services/api";
-import { buscarHistoricoDoDoador } from "@/services/doacoesService";
+import { abrirDoacao, buscarHistoricoDoDoador } from "@/services/doacoesService";
 import { atualizarDoador, buscarDoadorPorCpf } from "@/services/doadoresService";
+
+// Explicação curta de cada tipo, para a recepção escolher com segurança.
+const DESCRICAO_DO_TIPO: Record<TipoDeDoacao, string> = {
+  "Sangue Total": "A doação padrão, de sangue completo.",
+  Aférese: "Coleta de componentes específicos, como plaquetas. Combinada com o hemocentro e mais demorada.",
+  Autóloga: "O doador doa para si mesmo, para uma cirurgia. Precisa de pedido do cirurgião.",
+};
 
 // A data da última doação CONCLUÍDA (doações canceladas não contam para o intervalo).
 function ultimaConcluida(historico: ItemHistorico[]): string | null {
@@ -37,6 +46,9 @@ export default function Recepcao() {
   const [encontrado, setEncontrado] = useState<DoadorComHistorico | null>(null);
   const [diasDeEspera, setDiasDeEspera] = useState(0);
   const [doacaoAberta, setDoacaoAberta] = useState(false);
+  const [tipoDoacao, setTipoDoacao] = useState<TipoDeDoacao>("Sangue Total");
+  const [escolhendoTipo, setEscolhendoTipo] = useState(false);
+  const [abrindo, setAbrindo] = useState(false);
   const [editando, setEditando] = useState(false);
   const [cadastrando, setCadastrando] = useState(false);
   const [mensagem, setMensagem] = useState<Mensagem | null>(null);
@@ -76,11 +88,23 @@ export default function Recepcao() {
     }
   }
 
-  function abrirDoacao() {
-    if (!encontrado) return;
-    // TODO: POST de nova doação. O doador passa a aparecer na fila de triagem. (O back ainda não tem essa rota.)
-    setDoacaoAberta(true);
-    setMensagem({ tipo: "sucesso", texto: `Doação aberta para ${encontrado.doador.doador_nome}. Ela já aparece na fila de triagem.` });
+  // Manda o back abrir a doação. Se ele recusar (já tem doação em andamento, intervalo mínimo não cumprido...),
+  // a mensagem vem pronta do back e aparece no alerta.
+  async function abrirNovaDoacao() {
+    if (!encontrado || abrindo) return;
+    setEscolhendoTipo(false);
+    setMensagem(null);
+    setAbrindo(true);
+
+    try {
+      await abrirDoacao(encontrado.doador.doador_id, tipoDoacao);
+      setDoacaoAberta(true);
+      setMensagem({ tipo: "sucesso", texto: `Doação aberta para ${encontrado.doador.doador_nome}. Ela já aparece na fila de triagem.` });
+    } catch (erro) {
+      setMensagem({ tipo: "erro", texto: mensagemDoErro(erro) });
+    } finally {
+      setAbrindo(false);
+    }
   }
 
   async function salvarEdicao(dados: DadosEditaveis) {
@@ -180,8 +204,15 @@ export default function Recepcao() {
             ultimaDoacao={ultimaConcluida(encontrado.historico)}
             acoes={
               <>
-                <Button tamanho="sm" onClick={abrirDoacao} disabled={!podeDoar || doacaoAberta}>
-                  Abrir nova doação
+                <Button
+                  tamanho="sm"
+                  onClick={() => {
+                    setTipoDoacao("Sangue Total");
+                    setEscolhendoTipo(true);
+                  }}
+                  disabled={!podeDoar || doacaoAberta || abrindo}
+                >
+                  {abrindo ? "Abrindo..." : "Abrir nova doação"}
                 </Button>
                 <Button variante="voltar" tamanho="sm" onClick={() => setEditando(true)}>
                   Editar dados
@@ -237,6 +268,48 @@ export default function Recepcao() {
       {encontrado && editando && (
         <EditarDoadorModal podeEditarSangue doador={encontrado.doador} aoSalvar={salvarEdicao} aoFechar={() => setEditando(false)} />
       )}
+
+      <Modal aberto={escolhendoTipo && encontrado !== null} aoFechar={() => setEscolhendoTipo(false)} titulo="Qual o tipo da doação?">
+        {encontrado && (
+          <div className="space-y-5">
+            <p className="text-preto/70">
+              Doador: <strong className="text-preto">{encontrado.doador.doador_nome}</strong>
+            </p>
+
+            <fieldset className="space-y-3">
+              <legend className="sr-only">Tipo de doação</legend>
+              {TIPOS_DE_DOACAO.map((tipo) => (
+                <label
+                  key={tipo}
+                  className={`flex cursor-pointer items-start gap-3 rounded-lg border p-4 transition ${
+                    tipoDoacao === tipo ? "border-azul-1 bg-azul-3/20" : "border-preto/30 hover:border-azul-2"
+                  }`}
+                >
+                  <input
+                    type="radio"
+                    name="tipo-de-doacao"
+                    value={tipo}
+                    checked={tipoDoacao === tipo}
+                    onChange={() => setTipoDoacao(tipo)}
+                    className="mt-1 h-4 w-4 accent-azul-2"
+                  />
+                  <span>
+                    <span className="block font-semibold text-azul-1">{tipo}</span>
+                    <span className="block text-sm text-preto/70">{DESCRICAO_DO_TIPO[tipo]}</span>
+                  </span>
+                </label>
+              ))}
+            </fieldset>
+
+            <div className="flex justify-end gap-3">
+              <Button variante="voltar" onClick={() => setEscolhendoTipo(false)}>
+                Cancelar
+              </Button>
+              <Button onClick={abrirNovaDoacao}>Abrir doação</Button>
+            </div>
+          </div>
+        )}
+      </Modal>
 
       <Modal aberto={cadastrando} aoFechar={() => setCadastrando(false)} titulo="Cadastrar novo doador" grande>
         {/* Só monta o formulário com a janela aberta, assim ele sempre começa vazio */}
