@@ -20,7 +20,8 @@ interface DoadorApi {
   doador_data_nascimento: string; // AAAA-MM-DD
   doador_genero: Genero;
   doador_tipo_sanguineo: TipoSanguineo | null;
-  doador_fator_rh: FatorRh | null;
+  // As rotas de doação devolvem o nome do enum do banco ("POSITIVO"/"NEGATIVO"). Aceitamos "+"/"-" também, por segurança.
+  doador_fator_rh: "POSITIVO" | "NEGATIVO" | "+" | "-" | null;
 }
 
 interface DoacaoApi {
@@ -57,7 +58,13 @@ const LIMITE = 100;
 
 // Tipo sanguíneo é opcional no cadastro. Vazio = "não informado" (as telas já tratam isso).
 function sangue(doador: DoadorApi): string {
-  return doador.doador_tipo_sanguineo && doador.doador_fator_rh ? `${doador.doador_tipo_sanguineo}${doador.doador_fator_rh}` : "";
+  const fator: FatorRh | null =
+    doador.doador_fator_rh === "POSITIVO" || doador.doador_fator_rh === "+"
+      ? "+"
+      : doador.doador_fator_rh === "NEGATIVO" || doador.doador_fator_rh === "-"
+        ? "-"
+        : null;
+  return doador.doador_tipo_sanguineo && fator ? `${doador.doador_tipo_sanguineo}${fator}` : "";
 }
 
 // "2026-09-02T13:08:00.000Z" vira "02/09/2026 10:08" (hora de Brasília).
