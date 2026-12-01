@@ -10,7 +10,7 @@ pipeline {
         APP_PORT = '7500'
         GIT_URL = 'https://github.com/RalphMerling/20262M-prj5-hemovida-front-end.git'
         NEXT_PUBLIC_API_URL   = 'http://academico3.rj.senac.br/hemovida/gateway'
-        NEXT_PUBLIC_USAR_MOCK = 'true'
+        NEXT_PUBLIC_USAR_MOCK = 'false'
     }
 
     stages {

@@ -17,7 +17,7 @@ export function BannerBoasVindas({ nome }: { nome: string }) {
       </div>
 
       <div aria-hidden className="absolute bottom-0 right-6 hidden h-[78%] w-44 sm:block">
-        <Image src={imagem("/img/mao-bolsa-sangue.png")} alt="" fill sizes="176px" className="object-contain object-bottom" />
+        <Image src={imagem("/img/mao-bolsa-sangue.png")} alt="" fill sizes="176px" loading="eager" className="object-contain object-bottom" />
       </div>
     </Card>
   );
