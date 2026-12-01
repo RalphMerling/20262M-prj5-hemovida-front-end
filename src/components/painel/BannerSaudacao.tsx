@@ -17,6 +17,7 @@ export function BannerSaudacao({ nome }: { nome: string }) {
         alt=""
         width={180}
         height={236}
+        loading="eager"
         className="absolute bottom-0 right-10 hidden h-40 w-auto md:block"
       />
     </section>
