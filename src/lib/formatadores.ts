@@ -14,3 +14,9 @@ export function formatarDataBR(data: string): string {
   const [ano, mes, dia] = data.split("-");
   return `${dia}/${mes}/${ano}`;
 }
+
+// "ana.enfermagem@hemovida.com" vira "Ana" (primeira parte do e-mail, com a primeira letra maiúscula).
+export function primeiroNomeDoEmail(email: string): string {
+  const inicio = email.split("@")[0].split(/[._-]/)[0];
+  return inicio ? inicio.charAt(0).toUpperCase() + inicio.slice(1).toLowerCase() : "";
+}

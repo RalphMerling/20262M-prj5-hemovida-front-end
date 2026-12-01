@@ -9,7 +9,8 @@ import { Card } from "@/components/ui/Card";
 import { CartaoNumero } from "@/components/ui/CartaoNumero";
 import { GotaCarregando } from "@/components/ui/GotaCarregando";
 import { Rosquinha } from "@/components/ui/Rosquinha";
-import { doacoesPorTipoMock } from "@/data/mock";
+import { useSessao } from "@/auth/GuardaDeRota";
+import { primeiroNomeDoEmail } from "@/lib/formatadores";
 
 const coresDasFatias = [
   "var(--color-vermelho-2)",
@@ -18,24 +19,31 @@ const coresDasFatias = [
 ];
 
 export default function InicioAdmin() {
-  const { fila, aguardandoColeta, concluidas, carregando, erro, recarregar } = useFilaDoPainel();
+  const { fila, aguardandoColeta, concluidas, resumo, carregando, erro, recarregar } = useFilaDoPainel();
+  const sessao = useSessao();
 
-  // TODO: "Doadores registrados hoje", "Coletas concluídas hoje" e "Doações da semana" ainda são de mentira.
-  // O back ainda não tem rota de indicadores.
-  const fatias = doacoesPorTipoMock.map((tipo, i) => ({ ...tipo, cor: coresDasFatias[i] }));
+  // Se o resumo não chegou (ainda carregando ou deu erro), os cartões mostram "–".
+  const fatias = (resumo?.doacoesDaSemana.porTipo ?? []).map((tipo, i) => ({ ...tipo, cor: coresDasFatias[i] }));
+  const semDoacoesNaSemana = resumo !== null && resumo.doacoesDaSemana.total === 0;
 
   return (
     <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
       <div className="md:col-span-3">
-        <BannerSaudacao nome="Laura" />
+        <BannerSaudacao nome={primeiroNomeDoEmail(sessao.nome)} />
       </div>
 
-      <CartaoNumero rotulo="Doadores registrados hoje" valor={64} icone={<ClipboardPlus size={18} />} />
+      <CartaoNumero rotulo="Atendimentos de hoje" valor={resumo?.atendimentosHoje ?? "–"} icone={<ClipboardPlus size={18} />} />
       <CartaoNumero rotulo="Aguardando triagem" valor={fila.length} icone={<Hourglass size={18} />} />
-      <CartaoNumero rotulo="Coletas concluídas hoje" valor={35} icone={<Stethoscope size={18} />} />
+      <CartaoNumero rotulo="Coletas concluídas hoje" valor={resumo?.coletasConcluidasHoje ?? "–"} icone={<Stethoscope size={18} />} />
       <Card titulo="Doações da semana" className="flex flex-col md:col-span-3 xl:col-span-1">
         <div className="flex flex-1 items-center justify-center">
-          <Rosquinha fatias={fatias} />
+          {resumo === null ? (
+            <p className="text-center text-preto/60">Não foi possível carregar o resumo da semana.</p>
+          ) : semDoacoesNaSemana ? (
+            <p className="text-center text-preto/60">Nenhuma doação concluída nos últimos 7 dias.</p>
+          ) : (
+            <Rosquinha fatias={fatias} />
+          )}
         </div>
       </Card>
 

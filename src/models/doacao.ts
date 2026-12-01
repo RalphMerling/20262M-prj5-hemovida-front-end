@@ -17,3 +17,12 @@ export interface ColetaRegistrada {
   codigoBolsa: string;
   volumeMl: number;
 }
+// Os números do início do painel (GET /doacoes/resumo), já no formato que as telas usam.
+export interface ResumoDoPainel {
+  atendimentosHoje: number; // doações abertas hoje (a tabela de doador não guarda data de cadastro)
+  coletasConcluidasHoje: number;
+  doacoesDaSemana: {
+    total: number;
+    porTipo: { nome: string; valor: number }[]; // sempre os 3 tipos, mesmo com 0
+  };
+}

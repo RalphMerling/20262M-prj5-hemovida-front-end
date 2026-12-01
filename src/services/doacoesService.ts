@@ -1,8 +1,15 @@
-import { coletasConcluidasMock, doadoresMock, filaTriagemMock, historicoDoadorMock, perguntasTriagemMock } from "@/data/mock";
+import {
+  coletasConcluidasMock,
+  doacoesPorTipoMock,
+  doadoresMock,
+  filaTriagemMock,
+  historicoDoadorMock,
+  perguntasTriagemMock,
+} from "@/data/mock";
 import type { ColetaConcluida, ItemHistorico, PacienteNaFila } from "@/data/mock";
 import { formatarCpf } from "@/lib/formatadores";
 import { avaliarTriagem, lerNumero } from "@/lib/triagem";
-import type { ColetaRegistrada, ResultadoRegistroTriagem, StatusDoacao, TipoDeDoacao } from "@/models/doacao";
+import type { ColetaRegistrada, ResultadoRegistroTriagem, ResumoDoPainel, StatusDoacao, TipoDeDoacao } from "@/models/doacao";
 import type { FatorRh, Genero, TipoSanguineo } from "@/models/doador";
 import type { DoacaoDoHistorico, ResultadoExame } from "@/models/portal";
 import type { PerguntaTriagem, Respostas, SinaisVitais } from "@/models/triagem";
@@ -42,6 +49,17 @@ interface ItemHistoricoApi {
   doacao_resultado_exame: ResultadoExame;
   doacao_status_devolutiva: number;
   volume_ml: number | null;
+}
+
+interface ResumoApi {
+  doacoes_abertas_hoje: number;
+  aguardando_triagem: number;
+  aguardando_coleta: number;
+  coletas_concluidas_hoje: number;
+  doacoes_da_semana: {
+    total: number;
+    por_tipo: { tipo: TipoDeDoacao; quantidade: number }[];
+  };
 }
 
 interface ListaApi<T> {
@@ -156,6 +174,31 @@ export async function listarConcluidas(): Promise<ColetaConcluida[]> {
   const [concluidas, canceladas] = await Promise.all([buscarPorStatus("CONCLUIDA"), buscarPorStatus("CANCELADA")]);
   const momento = (d: DoacaoApi) => Date.parse(d.coleta?.data_hora ?? d.doacao_data_hora);
   return [...concluidas, ...canceladas].sort((a, b) => momento(b) - momento(a)).map(paraColeta);
+}
+
+// Os números do início do painel: atendimentos de hoje, coletas concluídas hoje e doações da semana por tipo.
+export async function buscarResumoDoPainel(): Promise<ResumoDoPainel> {
+  if (USAR_MOCK) {
+    await esperar(300);
+    return {
+      atendimentosHoje: 64,
+      coletasConcluidasHoje: 35,
+      doacoesDaSemana: {
+        total: doacoesPorTipoMock.reduce((soma, tipo) => soma + tipo.valor, 0),
+        porTipo: doacoesPorTipoMock,
+      },
+    };
+  }
+
+  const resumo = await requisicao<ResumoApi>("/doacoes/resumo");
+  return {
+    atendimentosHoje: resumo.doacoes_abertas_hoje,
+    coletasConcluidasHoje: resumo.coletas_concluidas_hoje,
+    doacoesDaSemana: {
+      total: resumo.doacoes_da_semana.total,
+      porTipo: resumo.doacoes_da_semana.por_tipo.map((item) => ({ nome: item.tipo, valor: item.quantidade })),
+    },
+  };
 }
 
 // Telas de triagem e coleta: acha a pessoa pelo ID DA DOAÇÃO (que vem na URL). Devolve null se não achar.
