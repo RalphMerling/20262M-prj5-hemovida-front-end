@@ -7,7 +7,7 @@ import {
   perguntasTriagemMock,
 } from "@/data/mock";
 import type { ColetaConcluida, ItemHistorico, PacienteNaFila } from "@/data/mock";
-import { formatarCpf } from "@/lib/formatadores";
+import { diaEmBrasilia, formatarCpf } from "@/lib/formatadores";
 import { avaliarTriagem, lerNumero } from "@/lib/triagem";
 import type { ColetaRegistrada, ResultadoRegistroTriagem, ResumoDoPainel, StatusDoacao, TipoDeDoacao } from "@/models/doacao";
 import type { FatorRh, Genero, TipoSanguineo } from "@/models/doador";
@@ -46,8 +46,8 @@ interface ItemHistoricoApi {
   doacao_codigo_bolsa: string;
   doacao_tipo: TipoDeDoacao;
   doacao_data_hora: string;
-  doacao_resultado_exame: ResultadoExame;
-  doacao_status_devolutiva: number;
+  doacao_resultado_exame?: ResultadoExame;
+  doacao_status_devolutiva?: number;
   volume_ml: number | null;
 }
 
@@ -328,7 +328,7 @@ export async function buscarHistoricoDoDoador(doadorId: number): Promise<ItemHis
 
   const resposta = await requisicao<ListaApi<ItemHistoricoApi>>(`/doadores/${doadorId}/doacoes?limit=${LIMITE}`);
   return resposta.data.map((item) => ({
-    data: item.doacao_data_hora.slice(0, 10),
+    data: diaEmBrasilia(item.doacao_data_hora),
     tipo: item.doacao_tipo,
     status: "Concluído" as const,
   }));
@@ -345,8 +345,8 @@ export async function buscarMeuHistorico(): Promise<DoacaoDoHistorico[]> {
   return resposta.data.map((item) => ({
     id: item.doacao_id,
     tipo: item.doacao_tipo,
-    data: item.doacao_data_hora.slice(0, 10),
+    data: diaEmBrasilia(item.doacao_data_hora),
     statusExame: item.doacao_status_devolutiva === 1 ? "Disponível" : "Em análise",
-    resultadoExame: item.doacao_resultado_exame,
+    resultadoExame: item.doacao_resultado_exame ?? "Pendente",
   }));
 }
