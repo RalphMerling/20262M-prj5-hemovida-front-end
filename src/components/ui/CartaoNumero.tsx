@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { Card } from "./Card";
 
 // Cartão de indicador: ícone + rótulo + número grande.
-export function CartaoNumero({ rotulo, valor, icone }: { rotulo: string; valor: number; icone: ReactNode }) {
+export function CartaoNumero({ rotulo, valor, icone }: { rotulo: string; valor: number | string; icone: ReactNode }) {
   return (
     <Card>
       <div className="flex items-center gap-3 font-semibold">

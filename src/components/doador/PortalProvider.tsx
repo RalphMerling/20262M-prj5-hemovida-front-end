@@ -7,7 +7,7 @@ import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { GotaCarregando } from "@/components/ui/GotaCarregando";
 import { mensagemDoErro } from "@/services/api";
-import { carregarPortal } from "@/services/portalService";
+import { carregarPortal, marcarAvisoComoLido } from "@/services/portalService";
 import type { DadosDoPortal } from "@/services/portalService";
 
 type Estado =
@@ -15,13 +15,16 @@ type Estado =
   | { situacao: "erro"; mensagem: string }
   | { situacao: "pronto"; dados: DadosDoPortal };
 
-const PortalContext = createContext<DadosDoPortal | null>(null);
+// Além dos dados, as telas recebem a ação de "ler" um aviso (marca como lido no back).
+type ValorDoPortal = DadosDoPortal & { lerAviso: (avisoId: number) => void };
 
-// As telas do portal usam isso para pegar doador, histórico e avisos.
-export function usePortal(): DadosDoPortal {
-  const dados = useContext(PortalContext);
-  if (!dados) throw new Error("usePortal precisa ficar dentro do PortalProvider");
-  return dados;
+const PortalContext = createContext<ValorDoPortal | null>(null);
+
+// As telas do portal usam isso para pegar doador, histórico, avisos e a ação lerAviso.
+export function usePortal(): ValorDoPortal {
+  const valor = useContext(PortalContext);
+  if (!valor) throw new Error("usePortal precisa ficar dentro do PortalProvider");
+  return valor;
 }
 
 export function PortalProvider({ children }: { children: ReactNode }) {
@@ -49,6 +52,27 @@ export function PortalProvider({ children }: { children: ReactNode }) {
     setTentativa((n) => n + 1);
   }
 
+  // Muda o aviso na tela e ajusta o contador do sininho.
+  function atualizarLeitura(avisoId: number, lida: boolean) {
+    setEstado((atual) => {
+      if (atual.situacao !== "pronto") return atual;
+      const avisos = atual.dados.avisos.map((aviso) => (aviso.id === avisoId ? { ...aviso, lida } : aviso));
+      const naoLidas = Math.max(0, atual.dados.naoLidas + (lida ? -1 : 1));
+      return { situacao: "pronto", dados: { ...atual.dados, avisos, naoLidas } };
+    });
+  }
+
+  // O doador abriu o aviso: some a bolinha na hora e o back é avisado.
+  // Se o back falhar, a bolinha volta (assim a tela nunca mente sobre o que está salvo).
+  function lerAviso(avisoId: number) {
+    if (estado.situacao !== "pronto") return;
+    const aviso = estado.dados.avisos.find((item) => item.id === avisoId);
+    if (!aviso || aviso.lida) return;
+
+    atualizarLeitura(avisoId, true);
+    marcarAvisoComoLido(avisoId).catch(() => atualizarLeitura(avisoId, false));
+  }
+
   if (estado.situacao === "carregando") {
     return (
       <div className="flex min-h-screen items-center justify-center bg-cinza-azulado">
@@ -69,9 +93,9 @@ export function PortalProvider({ children }: { children: ReactNode }) {
   }
 
   return (
-    <PortalContext.Provider value={estado.dados}>
+    <PortalContext.Provider value={{ ...estado.dados, lerAviso }}>
       <div className="min-h-screen bg-cinza-azulado">
-        <CabecalhoPortal avisos={estado.dados.avisos} />
+        <CabecalhoPortal avisos={estado.dados.avisos} naoLidas={estado.dados.naoLidas} aoLerAviso={lerAviso} />
         <main className="mx-auto max-w-7xl px-8 pb-12">{children}</main>
       </div>
     </PortalContext.Provider>

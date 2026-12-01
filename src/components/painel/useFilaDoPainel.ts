@@ -2,19 +2,24 @@
 
 import { useEffect, useState } from "react";
 import type { ColetaConcluida, PacienteNaFila } from "@/data/mock";
+import type { ResumoDoPainel } from "@/models/doacao";
 import { mensagemDoErro } from "@/services/api";
-import { listarAguardandoColeta, listarConcluidas, listarFila } from "@/services/doacoesService";
+import { buscarResumoDoPainel, listarAguardandoColeta, listarConcluidas, listarFila } from "@/services/doacoesService";
 
-// Busca as três listas do painel inicial quando a tela abre. A tela usa assim:
-//   const { fila, aguardandoColeta, concluidas, carregando, erro, recarregar } = useFilaDoPainel();
-// Depois de cancelar alguém, a tela chama recarregar() para as listas ficarem em dia.
+// Busca o que o painel inicial precisa quando a tela abre. A tela usa assim:
+//   const { fila, aguardandoColeta, concluidas, resumo, carregando, erro, recarregar } = useFilaDoPainel();
+// Depois de cancelar alguém, a tela chama recarregar() para tudo ficar em dia.
+//
+// O resumo (os números e o gráfico) é buscado À PARTE das listas: se ele falhar, a fila continua
+// aparecendo normalmente e o resumo fica null (a tela mostra "–").
 export function useFilaDoPainel() {
   const [fila, setFila] = useState<PacienteNaFila[]>([]);
   const [aguardandoColeta, setAguardandoColeta] = useState<PacienteNaFila[]>([]);
   const [concluidas, setConcluidas] = useState<ColetaConcluida[]>([]);
+  const [resumo, setResumo] = useState<ResumoDoPainel | null>(null);
   const [carregando, setCarregando] = useState(true);
   const [erro, setErro] = useState("");
-  // Cada vez que este número muda, as listas são buscadas de novo.
+  // Cada vez que este número muda, tudo é buscado de novo.
   const [versao, setVersao] = useState(0);
 
   useEffect(() => {
@@ -38,5 +43,20 @@ export function useFilaDoPainel() {
     };
   }, [versao]);
 
-  return { fila, aguardandoColeta, concluidas, carregando, erro, recarregar: () => setVersao((atual) => atual + 1) };
+  useEffect(() => {
+    let cancelado = false;
+    buscarResumoDoPainel()
+      .then((novoResumo) => {
+        if (!cancelado) setResumo(novoResumo);
+      })
+      .catch(() => {
+        // Sem o resumo o painel continua funcionando: os cartões mostram "–" e o gráfico avisa.
+        if (!cancelado) setResumo(null);
+      });
+    return () => {
+      cancelado = true;
+    };
+  }, [versao]);
+
+  return { fila, aguardandoColeta, concluidas, resumo, carregando, erro, recarregar: () => setVersao((atual) => atual + 1) };
 }

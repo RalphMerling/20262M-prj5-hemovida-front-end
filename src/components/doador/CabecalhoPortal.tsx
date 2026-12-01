@@ -9,10 +9,15 @@ import { Logo } from "@/components/layout/Logo";
 import { ListaAvisos } from "@/components/doador/ListaAvisos";
 import type { Aviso } from "@/models/portal";
 
-export function CabecalhoPortal({ avisos }: { avisos: Aviso[] }) {
+interface CabecalhoPortalProps {
+  avisos: Aviso[];
+  naoLidas: number; // vem do back: conta todos os avisos não lidos, não só os que aparecem na lista
+  aoLerAviso: (avisoId: number) => void;
+}
+
+export function CabecalhoPortal({ avisos, naoLidas, aoLerAviso }: CabecalhoPortalProps) {
   const [avisosAbertos, setAvisosAbertos] = useState(false);
   const areaDoSino = useRef<HTMLDivElement>(null);
-  const naoLidos = avisos.filter((aviso) => !aviso.lida).length;
   const router = useRouter();
 
   // Sair: apaga a sessão e volta para o login.
@@ -57,16 +62,16 @@ export function CabecalhoPortal({ avisos }: { avisos: Aviso[] }) {
         <div ref={areaDoSino} className="relative">
           <button
             type="button"
-            aria-label={`Avisos, ${naoLidos} não lidos`}
+            aria-label={`Avisos, ${naoLidas} não lidos`}
             aria-haspopup="true"
             aria-expanded={avisosAbertos}
             onClick={() => setAvisosAbertos((aberto) => !aberto)}
             className="relative flex h-10 w-10 items-center justify-center rounded-full bg-preto text-branco"
           >
             <Bell size={18} />
-            {naoLidos > 0 && (
+            {naoLidas > 0 && (
               <span className="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-vermelho-1 px-1 text-[11px] font-semibold">
-                {naoLidos}
+                {naoLidas}
               </span>
             )}
           </button>
@@ -75,7 +80,7 @@ export function CabecalhoPortal({ avisos }: { avisos: Aviso[] }) {
             <div className="absolute right-0 top-12 z-30 w-96 max-w-[calc(100vw-2rem)] overflow-hidden rounded-2xl border border-preto/10 bg-card shadow-lg">
               <h2 className="border-b border-preto/10 px-4 py-3 text-base">Avisos</h2>
               <div className="max-h-96 overflow-y-auto">
-                <ListaAvisos avisos={avisos} />
+                <ListaAvisos avisos={avisos} aoLerAviso={aoLerAviso} />
               </div>
             </div>
           )}
