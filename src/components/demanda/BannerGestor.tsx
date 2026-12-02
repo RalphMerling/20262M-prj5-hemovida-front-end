@@ -2,6 +2,7 @@
 
 import Image from "next/image";
 import { useSyncExternalStore } from "react";
+import { useNomeDoGestor } from "@/components/demanda/useNomeDoGestor";
 import { ButtonLink } from "@/components/ui/Button";
 import { imagem } from "@/lib/imagem";
 
@@ -16,6 +17,7 @@ function dataDeHoje(): string {
 export function BannerGestor({ hospital }: { hospital: string }) {
   // Lê a data no navegador. No servidor devolve "" para não dar diferença entre os dois.
   const data = useSyncExternalStore(assinar, dataDeHoje, () => "");
+  const nome = useNomeDoGestor(); // "" até o nome chegar do MS4
 
   return (
     <section className="relative flex min-h-56 items-center overflow-hidden rounded-xl bg-azul-1 px-8 py-6 text-branco">
@@ -30,7 +32,7 @@ export function BannerGestor({ hospital }: { hospital: string }) {
       />
 
       <div className="relative z-10 flex max-w-xl flex-col gap-4">
-        <h1 className="text-3xl">Olá, gestor!</h1>
+        <h1 className="text-3xl">Olá, {nome || "gestor"}!</h1>
         <p className="text-lg">
           Aqui está o panorama do estoque de sangue do {hospital}.{data && ` Hoje, ${data}.`}
         </p>
