@@ -11,6 +11,7 @@ import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { mensagemDoErro } from "@/services/api";
 import { entrarComoDoador } from "@/services/authService";
+import { mascararCpf, somenteDigitos } from "@/lib/formatadores";
 import { imagem } from "@/lib/imagem";
 
 export default function LoginDoador() {
@@ -53,9 +54,9 @@ export default function LoginDoador() {
         <InputField
           label="CPF"
           inputMode="numeric"
-          maxLength={11}
-          value={cpf}
-          onChange={(e) => setCpf(e.target.value.replace(/\D/g, ""))}
+          placeholder="000.000.000-00"
+          value={mascararCpf(cpf)}
+          onChange={(e) => setCpf(somenteDigitos(e.target.value).slice(0, 11))}
           erro={erros.cpf}
         />
         <InputField

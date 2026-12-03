@@ -15,7 +15,7 @@ import { EstadoVazio } from "@/components/ui/EstadoVazio";
 import { GotaCarregando } from "@/components/ui/GotaCarregando";
 import { Modal } from "@/components/ui/Modal";
 import type { DoadorComHistorico, ItemHistorico } from "@/data/mock";
-import { formatarDataBR } from "@/lib/formatadores";
+import { formatarDataBR, mascararCpf, somenteDigitos } from "@/lib/formatadores";
 import { diasParaProximaDoacao, intervaloEmDias } from "@/lib/regras";
 import { TIPOS_DE_DOACAO } from "@/models/doacao";
 import type { TipoDeDoacao } from "@/models/doacao";
@@ -145,10 +145,9 @@ export default function Recepcao() {
               <input
                 aria-label="CPF do doador"
                 inputMode="numeric"
-                maxLength={11}
-                placeholder="Somente números"
-                value={cpf}
-                onChange={(e) => setCpf(e.target.value.replace(/\D/g, ""))}
+                placeholder="000.000.000-00"
+                value={mascararCpf(cpf)}
+                onChange={(e) => setCpf(somenteDigitos(e.target.value).slice(0, 11))}
                 className="min-w-0 flex-1 rounded-l-lg border border-preto bg-card px-4 py-3.5 text-lg outline-none focus:ring-2 focus:ring-azul-3"
               />
               <button
@@ -160,7 +159,7 @@ export default function Recepcao() {
                 <Search size={22} />
               </button>
             </form>
-            <p className="mt-2 text-sm text-preto/70">O CPF tem 11 números, sem pontos ou traço.</p>
+            <p className="mt-2 text-sm text-preto/70">Pode digitar com ou sem pontos e traço.</p>
 
             {erroBusca && (
               <div className="mt-3">

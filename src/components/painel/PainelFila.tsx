@@ -3,6 +3,8 @@
 import { Maximize2, Search, X } from "lucide-react";
 import { useState } from "react";
 import type { ReactNode } from "react";
+import { useSessao } from "@/auth/GuardaDeRota";
+import { MENU_POR_PERFIL } from "@/auth/menus";
 import { Alert } from "@/components/ui/Alert";
 import { Badge } from "@/components/ui/Badge";
 import { Button, ButtonLink } from "@/components/ui/Button";
@@ -250,20 +252,29 @@ export function PainelFila({ fila, aguardandoColeta, concluidas, aoAtualizar, cl
     }
   }
 
+  // O botão só aparece para quem tem a tela no menu. A Recepção, por exemplo, não abre a triagem
+  // (o painel mandaria de volta para o início e pareceria que o botão não faz nada).
+  const { perfil } = useSessao();
+  const telasDoPerfil = (MENU_POR_PERFIL[perfil] ?? []).map((item) => item.href);
+  const podeTriar = telasDoPerfil.includes("/admin/triagem");
+  const podeColetar = telasDoPerfil.includes("/admin/doacao");
+
   const colunasFila = colunasDePessoas(
-    (p) => (
-      <ButtonLink href={`/admin/triagem?id=${p.id}`} tamanho="sm">
-        Iniciar triagem
-      </ButtonLink>
-    ),
+    (p) =>
+      podeTriar ? (
+        <ButtonLink href={`/admin/triagem?id=${p.id}`} tamanho="sm">
+          Iniciar triagem
+        </ButtonLink>
+      ) : null,
     setParaCancelar,
   );
   const colunasColeta = colunasDePessoas(
-    (p) => (
-      <ButtonLink href={`/admin/doacao?id=${p.id}`} tamanho="sm">
-        Retomar coleta
-      </ButtonLink>
-    ),
+    (p) =>
+      podeColetar ? (
+        <ButtonLink href={`/admin/doacao?id=${p.id}`} tamanho="sm">
+          Retomar coleta
+        </ButtonLink>
+      ) : null,
     setParaCancelar,
   );
 

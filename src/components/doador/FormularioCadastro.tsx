@@ -7,6 +7,7 @@ import { InputField } from "@/components/form/InputField";
 import { RadioGroup } from "@/components/form/RadioGroup";
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
+import { mascararCpf } from "@/lib/formatadores";
 import { IDADE_MAXIMA, IDADE_MINIMA, idadePermitida } from "@/lib/regras";
 import type { Doador, Genero } from "@/models/doador";
 import { ErroDeApi, mensagemDoErro } from "@/services/api";
@@ -151,9 +152,9 @@ export function FormularioCadastro({ modo, aoCadastrar }: FormularioCadastroProp
         <InputField
           label="CPF"
           inputMode="numeric"
-          maxLength={11}
-          value={form.cpf}
-          onChange={(e) => atualizar("cpf", somenteNumeros(e.target.value))}
+          placeholder="000.000.000-00"
+          value={mascararCpf(form.cpf)}
+          onChange={(e) => atualizar("cpf", somenteNumeros(e.target.value).slice(0, 11))}
           erro={erros.cpf}
         />
         <InputField

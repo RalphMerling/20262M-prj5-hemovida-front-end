@@ -16,9 +16,10 @@ import { mensagemDoErro } from "@/services/api";
 import { registrarColeta } from "@/services/doacoesService";
 import type { PacienteParaColeta } from "@/services/doacoesService";
 
-// O back aceita de 100 a 1000 mL (o padrão é 450).
-const VOLUME_MINIMO = 100;
-const VOLUME_MAXIMO = 1000;
+// Portaria GM/MS 158/2016 (art. 51): o volume padrão é 450 mL, com variação de 10%.
+// O back aceita a mesma faixa (405 a 495 mL).
+const VOLUME_MINIMO = 405;
+const VOLUME_MAXIMO = 495;
 
 const assinar = () => () => {};
 const horaAgora = () => new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });

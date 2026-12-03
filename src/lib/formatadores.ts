@@ -4,6 +4,21 @@ export function formatarCpf(cpf: string): string {
   return cpf.replace(/^(\d{3})(\d{3})(\d{3})(\d{2})$/, "$1.$2.$3-$4");
 }
 
+// Tira tudo que não for número: "294.028.383-41" vira "29402838341".
+export function somenteDigitos(texto: string): string {
+  return texto.replace(/\D/g, "");
+}
+
+// Coloca os pontos e o traço enquanto a pessoa digita (ou cola): "2940283" vira "294.028.3".
+// Aceita o CPF com ou sem pontuação e corta o que passar de 11 números.
+export function mascararCpf(texto: string): string {
+  const d = somenteDigitos(texto).slice(0, 11);
+  if (d.length <= 3) return d;
+  if (d.length <= 6) return `${d.slice(0, 3)}.${d.slice(3)}`;
+  if (d.length <= 9) return `${d.slice(0, 3)}.${d.slice(3, 6)}.${d.slice(6)}`;
+  return `${d.slice(0, 3)}.${d.slice(3, 6)}.${d.slice(6, 9)}-${d.slice(9)}`;
+}
+
 export function formatarTelefone(telefone: string): string {
   if (telefone.length === 11) return telefone.replace(/^(\d{2})(\d{5})(\d{4})$/, "($1) $2-$3");
   return telefone.replace(/^(\d{2})(\d{4})(\d{4})$/, "($1) $2-$3");
