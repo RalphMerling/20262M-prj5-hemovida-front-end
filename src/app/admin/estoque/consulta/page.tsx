@@ -532,7 +532,7 @@ export default function ConsultaEstoquePage() {
                   {/* DETALHES */}
                   <td className="px-3">
                     <Link
-                      href={`/estoque/consulta/detalhe?id=${bolsa.id}`}
+                      href={`/admin/estoque/consulta/detalhe?id=${bolsa.id}`}
                       aria-label={`Detalhes da bolsa ${bolsa.id}`}
                       title={`Consultar ${bolsa.id}`}
                       className="inline-flex rounded p-2 text-azul-1 hover:bg-azul-3/30"
@@ -644,7 +644,7 @@ export default function ConsultaEstoquePage() {
         {/* VOLTAR AO DASHBOARD */}
         <div className="mt-14 flex justify-end">
           <ButtonLink
-            href="/estoque"
+            href="/admin/estoque"
             variante="voltar"
             tamanho="md"
             className="min-w-32"

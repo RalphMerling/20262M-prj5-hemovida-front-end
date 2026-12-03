@@ -390,7 +390,7 @@ export default function SolicitacoesPage() {
                     {/* DETALHES */}
                     <td className="px-4">
                       <Link
-                        href={`/estoque/solicitacoes/detalhe?id=${solicitacao.id}`}
+                        href={`/admin/estoque/solicitacoes/detalhe?id=${solicitacao.id}`}
                         aria-label={`Detalhes da solicitação ${solicitacao.id}`}
                         title={`Consultar ${solicitacao.id}`}
                         className="inline-flex rounded p-2 text-azul-1 hover:bg-azul-3/30"
@@ -517,7 +517,7 @@ export default function SolicitacoesPage() {
             ======================================== */}
         <div className="mt-14 flex justify-end">
           <ButtonLink
-            href="/estoque/transacoes"
+            href="/admin/estoque/transacoes"
             variante="voltar"
             tamanho="md"
             className="min-w-32"

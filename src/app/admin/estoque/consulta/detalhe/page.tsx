@@ -200,7 +200,7 @@ function DetalhesBolsa() {
         {/* TÍTULO E SETA VOLTAR */}
         <div className="mb-10 flex items-center gap-5">
           <Link
-            href="/estoque/consulta"
+            href="/admin/estoque/consulta"
             aria-label="Voltar para a lista de estoque"
             className="text-4xl text-preto hover:text-azul-1"
           >
@@ -323,7 +323,7 @@ function DetalhesBolsa() {
             ======================================== */}
         <div className="mt-auto flex justify-end pt-20">
           <ButtonLink
-            href="/estoque/consulta"
+            href="/admin/estoque/consulta"
             variante="voltar"
             tamanho="md"
             className="min-w-32"

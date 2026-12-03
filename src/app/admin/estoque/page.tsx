@@ -143,7 +143,7 @@ export default function EstoquePage() {
                     Consultar todas as bolsas */}
                 {indicador.icone === "gota" && (
                   <ButtonLink
-                    href="/estoque/consulta"
+                    href="/admin/estoque/consulta"
                     variante="voltar"
                     tamanho="sm"
                     className="gap-2"
@@ -157,7 +157,7 @@ export default function EstoquePage() {
                     Consultar transações de hoje */}
                 {indicador.titulo === "Transações hoje" && (
                   <ButtonLink
-                    href="/estoque/transacoes?data=hoje"
+                    href="/admin/estoque/transacoes?data=hoje"
                     variante="voltar"
                     tamanho="sm"
                     className="gap-2"
@@ -174,7 +174,7 @@ export default function EstoquePage() {
                     ====================================== */}
                 {indicador.titulo === "Doadores no mês" && (
                   <ButtonLink
-                    href="/estoque/transacoes?tipo=entrada-doacao&periodo=mes-atual"
+                    href="/admin/estoque/transacoes?tipo=entrada-doacao&periodo=mes-atual"
                     variante="voltar"
                     tamanho="sm"
                     className="gap-2"
@@ -189,7 +189,7 @@ export default function EstoquePage() {
                 {indicador.titulo ===
                   "Bolsas em alerta (vencimento)" && (
                   <ButtonLink
-                    href="/estoque/consulta?status=a-vencer"
+                    href="/admin/estoque/consulta?status=a-vencer"
                     variante="voltar"
                     tamanho="sm"
                     className="gap-2"
