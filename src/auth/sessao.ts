@@ -38,7 +38,7 @@ export function paginaInicial(perfil: Perfil): string {
     case "DOADOR":
       return "/doador";
     case "GESTOR_ESTOQUE":
-      return "/estoque";
+      return "/admin/estoque";
     case "GESTOR_DEMANDA":
       return "/admin/demanda";
     default:

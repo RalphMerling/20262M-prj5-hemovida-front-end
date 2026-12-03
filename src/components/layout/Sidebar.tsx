@@ -95,13 +95,13 @@ export function Sidebar({ itens, usuario }: SidebarProps) {
               href === "/" || href === "/admin" || href === "/admin/demanda"
                 ? rotaAtual === href
 
-                : href === "/estoque"
-                ? rotaAtual === "/estoque" ||
-                  rotaAtual.startsWith("/estoque/consulta")
+                : href === "/admin/estoque"
+                ? rotaAtual === "/admin/estoque" ||
+                  rotaAtual.startsWith("/admin/estoque/consulta")
 
-                : href === "/estoque/transacoes"
-                ? rotaAtual.startsWith("/estoque/transacoes") ||
-                  rotaAtual.startsWith("/estoque/solicitacoes")
+                : href === "/admin/estoque/transacoes"
+                ? rotaAtual.startsWith("/admin/estoque/transacoes") ||
+                  rotaAtual.startsWith("/admin/estoque/solicitacoes")
 
                 : rotaAtual === href ||
                   rotaAtual.startsWith(`${href}/`);

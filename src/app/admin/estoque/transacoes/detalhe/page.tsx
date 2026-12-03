@@ -229,7 +229,7 @@ function DetalhesTransacao() {
 
           <div className="mt-6">
             <ButtonLink
-              href="/estoque/transacoes"
+              href="/admin/estoque/transacoes"
               variante="voltar"
               tamanho="sm"
             >
@@ -365,7 +365,7 @@ function DetalhesTransacao() {
         <div className="mb-24 flex items-center gap-5">
 
           <Link
-            href="/estoque/transacoes"
+            href="/admin/estoque/transacoes"
             aria-label="Voltar para Transações"
             className="text-4xl text-preto hover:text-azul-1"
           >
@@ -648,7 +648,7 @@ function DetalhesTransacao() {
         <div className="mt-auto flex justify-end px-2 pt-24">
 
           <ButtonLink
-            href="/estoque/transacoes"
+            href="/admin/estoque/transacoes"
             variante="voltar"
             tamanho="md"
             className="min-w-32"

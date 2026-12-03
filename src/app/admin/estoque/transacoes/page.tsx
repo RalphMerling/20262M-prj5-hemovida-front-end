@@ -441,7 +441,7 @@ export default function TransacoesPage() {
 
           <div className="flex items-center gap-4">
             <ButtonLink
-              href="/estoque/transacoes/nova"
+              href="/admin/estoque/transacoes/nova"
               variante="secundario"
               tamanho="sm"
               className="h-11 px-5 text-sm"
@@ -450,7 +450,7 @@ export default function TransacoesPage() {
             </ButtonLink>
 
             <ButtonLink
-              href="/estoque/solicitacoes"
+              href="/admin/estoque/solicitacoes"
               variante="suave"
               tamanho="sm"
               className="h-11 px-6 text-sm"
@@ -639,7 +639,7 @@ export default function TransacoesPage() {
 
                   <td className="px-3">
                     <Link
-                      href={`/estoque/transacoes/detalhe?id=${transacao.id}`}
+                      href={`/admin/estoque/transacoes/detalhe?id=${transacao.id}`}
                       aria-label={`Detalhes da transação ${transacao.id}`}
                       title={`Consultar ${transacao.id}`}
                       className="inline-flex rounded p-2 text-azul-1 hover:bg-azul-3/30"
@@ -751,7 +751,7 @@ export default function TransacoesPage() {
         {/* BOTÃO VOLTAR */}
         <div className="mt-14 flex justify-end">
           <ButtonLink
-            href="/estoque"
+            href="/admin/estoque"
             variante="voltar"
             tamanho="md"
             className="min-w-32"

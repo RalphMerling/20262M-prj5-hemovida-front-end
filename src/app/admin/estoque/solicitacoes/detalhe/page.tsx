@@ -300,7 +300,7 @@ function DetalhesSolicitacao() {
 
           <div className="mt-6">
             <ButtonLink
-              href="/estoque/solicitacoes"
+              href="/admin/estoque/solicitacoes"
               variante="voltar"
               tamanho="sm"
             >
@@ -467,7 +467,7 @@ function DetalhesSolicitacao() {
         <div className="mb-8 flex items-center gap-5">
 
           <Link
-            href="/estoque/solicitacoes"
+            href="/admin/estoque/solicitacoes"
             aria-label="Voltar para Solicitações"
             className="text-4xl text-preto hover:text-azul-1"
           >
@@ -802,7 +802,7 @@ function DetalhesSolicitacao() {
 
           {/* VOLTAR SEMPRE À DIREITA */}
           <ButtonLink
-            href="/estoque/solicitacoes"
+            href="/admin/estoque/solicitacoes"
             variante="voltar"
             tamanho="sm"
             className={classeBotaoVoltar}

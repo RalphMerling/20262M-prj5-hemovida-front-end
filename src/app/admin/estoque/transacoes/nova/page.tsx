@@ -749,7 +749,7 @@ export default function NovaTransacaoPage() {
               {/* CANCELAR:
                   VOLTA PARA LISTA DE TRANSAÇÕES */}
               <ButtonLink
-                href="/estoque/transacoes"
+                href="/admin/estoque/transacoes"
                 variante="voltar"
                 tamanho="sm"
                 className="h-11 min-w-[156px] px-6 text-sm"

@@ -409,7 +409,7 @@ export default function RelatoriosEstoquePage() {
           </span>
 
           <Link
-            href="/estoque/relatorios/transacoes"
+            href="/admin/estoque/relatorios/transacoes"
             className="pb-2 text-lg font-semibold text-[#71819B] hover:text-azul-1"
           >
             Transações
@@ -617,7 +617,7 @@ export default function RelatoriosEstoquePage() {
             ======================================== */}
         <div className="mt-10 flex justify-end">
           <ButtonLink
-            href="/estoque/transacoes"
+            href="/admin/estoque/transacoes"
             variante="voltar"
             tamanho="md"
             className="min-w-32"

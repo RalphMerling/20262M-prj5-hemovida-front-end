@@ -59,17 +59,17 @@ export const MENU_ESTOQUE: ItemMenu[] = [
   },
   {
     rotulo: "Estoque",
-    href: "/estoque",
+    href: "/admin/estoque",
     icone: "estoque",
   },
   {
     rotulo: "Transações",
-    href: "/estoque/transacoes",
+    href: "/admin/estoque/transacoes",
     icone: "transacoes",
   },
   {
     rotulo: "Relatórios",
-    href: "/estoque/relatorios",
+    href: "/admin/estoque/relatorios",
     icone: "relatorios",
   },
 ];
