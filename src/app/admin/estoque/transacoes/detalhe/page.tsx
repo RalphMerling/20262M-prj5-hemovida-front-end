@@ -1,153 +1,125 @@
-
 "use client";
 
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { Suspense, useState } from "react";
+
+import {
+  Suspense,
+  useCallback,
+  useMemo,
+  useState,
+  useSyncExternalStore,
+} from "react";
 
 // ======================================================
-// INÍCIO - MS2 ESTOQUE
-// Integração com os componentes compartilhados da Bia
+// MS2 - ESTOQUE
+// Componentes compartilhados da Bia
 // ======================================================
 
 import { MENU_ESTOQUE } from "@/auth/menus";
+import { lerSessao, CARGO_POR_PERFIL } from "@/auth/sessao";
 import { Sidebar } from "@/components/layout/Sidebar";
+
 import {
   Button,
   ButtonLink,
 } from "@/components/ui/Button";
 
-// FIM - MS2 ESTOQUE
-
-// TIPOS DE DADOS
-type TipoTransacao =
-  | "Entrada por doação"
-  | "Saída para Hospital"
-  | "Saída por descarte";
-
-type StatusTransacao =
-  | "Entregue"
-  | "Pendente"
-  | "Cancelada";
-
-type Bolsa = {
-  id: string;
-  tipoSanguineo: string;
-  volume: number;
-  coleta: string;
-  validade: string;
-};
-
-type Transacao = {
-  id: string;
-  tipo: TipoTransacao;
-  data: string;
-  status: StatusTransacao;
-  solicitante: string;
-  hospital: string;
-  bolsas: Bolsa[];
-};
-
-const tiposSanguineos = [
-  "O+",
-  "A+",
-  "B+",
-  "O-",
-  "AB+",
-  "A-",
-  "B-",
-  "AB-",
-];
-
 // ======================================================
-// MS2 ESTOQUE
-// Usuário provisório até integração da autenticação
+// MS2 - ESTOQUE
+// Importação da base compartilhada de bolsas
 // ======================================================
 
-const usuarioEstoque = {
-  nome: "Usuário de teste",
-  cargo: "Estoque",
-};
+import {
+  obterDataHoje,
+  formatarData,
+} from "@/data/estoque/bolsas";
 
-// FORMATAR DATA
-function formatarData(data: string): string {
-  const [ano, mes, dia] = data.split("-");
-  return `${dia}/${mes}/${ano}`;
+// ======================================================
+// MS2 - ESTOQUE
+// Importação da base compartilhada de transações
+// ======================================================
+
+import {
+  obterTransacoes,
+  buscarTransacaoPorId,
+  atualizarTransacao,
+  cancelarTransacao,
+  EVENTO_TRANSACOES_ALTERADAS,
+  type Transacao,
+  type StatusTransacao,
+} from "@/data/estoque/transacoes";
+
+// ======================================================
+// IDENTIFICAÇÃO DO NAVEGADOR
+// ======================================================
+
+function inscreverNavegador() {
+  return () => {};
 }
 
-// BUSCAR TRANSAÇÃO SIMULADA
-// Mantém os mesmos dados da Lista de Transações.
-function buscarTransacao(id: string): Transacao | null {
-  if (!/^TR-\d{3}$/.test(id)) {
-    return null;
-  }
+function estaNoNavegador() {
+  return true;
+}
 
-  const numero = Number(id.replace("TR-", ""));
+function estaNoServidor() {
+  return false;
+}
 
-  if (numero < 1 || numero > 42) {
-    return null;
-  }
+function obterSnapshotServidor() {
+  return "";
+}
 
-  const data = new Date(
-    Date.UTC(2026, 9, numero)
+// ======================================================
+// MONITORAR ALTERAÇÕES NAS TRANSAÇÕES
+// ======================================================
+
+function inscreverTransacoes(
+  atualizar: () => void
+) {
+
+  window.addEventListener(
+    EVENTO_TRANSACOES_ALTERADAS,
+    atualizar
   );
 
-  const coleta = new Date(data);
-  coleta.setUTCDate(coleta.getUTCDate() - 1);
+  return () => {
 
-  const validade = new Date(coleta);
-  validade.setUTCDate(
-    validade.getUTCDate() + 42
-  );
+    window.removeEventListener(
+      EVENTO_TRANSACOES_ALTERADAS,
+      atualizar
+    );
 
-  let tipo: TipoTransacao;
-
-  if (numero % 3 === 1) {
-    tipo = "Saída para Hospital";
-  } else if (numero % 3 === 2) {
-    tipo = "Entrada por doação";
-  } else {
-    tipo = "Saída por descarte";
-  }
-
-  let status: StatusTransacao = "Entregue";
-
-  if (numero % 9 === 0) {
-    status = "Cancelada";
-  } else if (numero % 4 === 0) {
-    status = "Pendente";
-  }
-
-  return {
-    id,
-    tipo,
-    data: data.toISOString().slice(0, 10),
-    status,
-
-    solicitante:
-      tipo === "Saída para Hospital"
-        ? "João da Silva"
-        : "—",
-
-    hospital:
-      tipo === "Saída para Hospital"
-        ? "Hosp Munic Pedro II"
-        : "—",
-
-    bolsas: [
-      {
-        id: `BOL-${String(numero).padStart(3, "0")}`,
-        tipoSanguineo:
-          tiposSanguineos[(numero - 1) % 8],
-        volume: 450,
-        coleta: coleta.toISOString().slice(0, 10),
-        validade: validade.toISOString().slice(0, 10),
-      },
-    ],
   };
 }
 
+// ======================================================
+// CORES DOS STATUS
+//
+// Padronizadas com a Lista de Transações.
+// ======================================================
+
+function corStatus(
+  status: StatusTransacao
+): string {
+
+  switch (status) {
+
+    case "Entregue":
+      return "bg-[#D0EEE8]";
+
+    case "Pendente":
+      return "bg-[#FFF0D4]";
+
+    case "Cancelada":
+      return "bg-[#F9D4D8]";
+  }
+}
+
+// ======================================================
 // CAMPO SOMENTE PARA CONSULTA
+// ======================================================
+
 function Campo({
   titulo,
   valor,
@@ -155,21 +127,26 @@ function Campo({
   titulo: string;
   valor: string;
 }) {
+
   return (
     <div className="min-w-0">
+
       <p className="mb-3 text-xl font-semibold text-preto">
         {titulo}
       </p>
 
-      <div className="flex h-9 items-center rounded-md border border-gray-300 bg-card px-4 text-sm font-semibold text-preto">
+      <div className="flex min-h-9 items-center break-all rounded-md border border-gray-300 bg-card px-4 py-2 text-sm font-semibold text-preto">
         {valor}
       </div>
+
     </div>
   );
 }
 
+// ======================================================
 // ESTILO DOS CAMPOS EDITÁVEIS
-// MS2 ESTOQUE: utilizando cores globais da Bia.
+// ======================================================
+
 const classeInput =
   "h-9 w-full rounded-md border border-azul-2 " +
   "bg-card px-4 text-sm font-semibold text-preto " +
@@ -179,55 +156,169 @@ const classeLabel =
   "mb-3 block text-xl font-semibold text-preto";
 
 // ======================================================
-// MS2 ESTOQUE
-// Detalhes da Transação adaptados ao Design System
-// compartilhado da Bia.
+// MS2 - ESTOQUE
+// Detalhes da transação
 //
-// Mantidos:
-// - Layout original do Figma
-// - Dados e histórico simulado
-// - Edição somente para Pendente
-// - Cancelamento somente para Pendente
-// - Retorno à Lista de Transações
+// Utiliza a base compartilhada de transações.
+//
+// Apresenta:
+// - Dados da transação
+// - Identificação do doador
+// - Responsável pela movimentação
+// - Bolsas vinculadas
+// - Observações
+//
+// As alterações são armazenadas no sessionStorage.
+//
+// Dados simulados para fins acadêmicos.
 // ======================================================
 
-function DetalhesTransacao() {
-  const id = useSearchParams().get("id") ?? "";
+function DetalhesTransacao({
+  id,
+  dataReferencia,
+}: {
+  id: string;
+  dataReferencia: string;
+}) {
 
-  const transacao = buscarTransacao(id);
+  // ====================================================
+  // RECUPERAR USUÁRIO AUTENTICADO
+  // ====================================================
 
-  // ESTADOS DA SIMULAÇÃO
-  const [statusLocal, setStatusLocal] =
-    useState<StatusTransacao | null>(null);
+  const noNavegador = useSyncExternalStore(
+    inscreverNavegador,
+    estaNoNavegador,
+    estaNoServidor
+  );
 
-  const [editando, setEditando] = useState(false);
+  const sessao = noNavegador
+    ? lerSessao()
+    : null;
 
-  const [solicitanteEditado, setSolicitanteEditado] =
-    useState<string | null>(null);
+  const usuarioEstoque = {
 
-  const [hospitalEditado, setHospitalEditado] =
-    useState<string | null>(null);
+    nome: sessao?.nome ?? "",
 
-  const [mensagem, setMensagem] = useState("");
-  const [erro, setErro] = useState("");
+    cargo: sessao
+      ? CARGO_POR_PERFIL[sessao.perfil]
+      : "",
 
+  };
+
+  // ====================================================
+  // OBTER TRANSAÇÕES DA BASE COMPARTILHADA
+  //
+  // Inclui as transações originais, novas entradas,
+  // novos descartes, edições e cancelamentos.
+  // ====================================================
+
+  const obterSnapshotTransacoes = useCallback(
+    () =>
+      JSON.stringify(
+        obterTransacoes(
+          dataReferencia
+        )
+      ),
+    [dataReferencia]
+  );
+
+  const snapshotTransacoes = useSyncExternalStore(
+    inscreverTransacoes,
+    obterSnapshotTransacoes,
+    obterSnapshotServidor
+  );
+
+  const transacoes = useMemo<Transacao[]>(
+    () => {
+
+      if (!snapshotTransacoes) {
+        return [];
+      }
+
+      return JSON.parse(
+        snapshotTransacoes
+      ) as Transacao[];
+
+    },
+    [snapshotTransacoes]
+  );
+
+  // ====================================================
+  // LOCALIZAR A TRANSAÇÃO
+  // ====================================================
+
+  const transacao = useMemo(
+    () =>
+      buscarTransacaoPorId(
+        transacoes,
+        id
+      ),
+    [
+      transacoes,
+      id,
+    ]
+  );
+
+  // ====================================================
+  // ESTADOS DA EDIÇÃO
+  //
+  // Os campos editados são temporários até que
+  // o usuário clique em Salvar.
+  // ====================================================
+
+  const [editando, setEditando] =
+    useState(false);
+
+  const [
+    solicitanteEditado,
+    setSolicitanteEditado,
+  ] = useState("");
+
+  const [
+    hospitalEditado,
+    setHospitalEditado,
+  ] = useState("");
+
+  const [
+    mensagem,
+    setMensagem,
+  ] = useState("");
+
+  const [
+    erro,
+    setErro,
+  ] = useState("");
+
+  // ====================================================
+  // AGUARDAR CARREGAMENTO DOS DADOS
+  // ====================================================
+
+  if (!snapshotTransacoes) {
+    return null;
+  }
+
+  // ====================================================
   // TRANSAÇÃO NÃO ENCONTRADA
+  // ====================================================
+
   if (!transacao) {
+
     return (
       <div className="flex min-h-screen bg-cinza-azulado">
 
-        {/* MS2 ESTOQUE: SIDEBAR DA BIA */}
         <Sidebar
           itens={MENU_ESTOQUE}
           usuario={usuarioEstoque}
         />
 
         <main className="flex-1 p-12">
+
           <h1 className="text-2xl font-bold text-azul-1">
             Transação não encontrada
           </h1>
 
           <div className="mt-6">
+
             <ButtonLink
               href="/admin/estoque/transacoes"
               variante="voltar"
@@ -235,95 +326,192 @@ function DetalhesTransacao() {
             >
               Voltar para Transações
             </ButtonLink>
+
           </div>
+
         </main>
+
       </div>
     );
   }
 
+  // ====================================================
   // DADOS DA TRANSAÇÃO
-  const idTransacao = transacao.id;
+  // ====================================================
+
+  const idTransacao =
+    transacao.id;
 
   const status =
-    statusLocal ?? transacao.status;
+    transacao.status;
 
-  const solicitante =
-    solicitanteEditado ?? transacao.solicitante;
+  const solicitante = editando
+    ? solicitanteEditado
+    : transacao.solicitante;
 
-  const hospital =
-    hospitalEditado ?? transacao.hospital;
+  const hospital = editando
+    ? hospitalEditado
+    : transacao.hospital;
 
-  // ==================================================
-  // MS2 ESTOQUE
-  // REGRA DE NEGÓCIO:
-  // Editar e Cancelar somente para status Pendente.
-  // ==================================================
+  // ====================================================
+  // IDENTIFICAR TIPO DE TRANSAÇÃO
+  // ====================================================
 
-  const pendente = status === "Pendente";
+  const ehEntrada =
+    transacao.tipo === "Entrada por doação";
 
   const ehSaidaHospital =
     transacao.tipo === "Saída para Hospital";
 
+  const ehDescarte =
+    transacao.tipo === "Saída por descarte";
+
+  // ====================================================
+  // REGRAS DE NEGÓCIO
+  //
+  // Cancelamento:
+  // somente transações pendentes.
+  //
+  // Edição:
+  // somente saídas pendentes para hospitais.
+  // ====================================================
+
+  const pendente =
+    status === "Pendente";
+
+  const podeEditar =
+    pendente && ehSaidaHospital;
+
+  // ====================================================
   // TIPO RESUMIDO CONFORME FIGMA
+  // ====================================================
+
   const tipoResumido =
-    transacao.tipo === "Entrada por doação"
-      ? "Entrada"
-      : "Saída";
+    transacao.movimentacao;
 
-  // CORES DOS STATUS
-  const corStatus =
-    status === "Entregue"
-      ? "bg-[#D0EEE8]"
-      : status === "Pendente"
-      ? "bg-[#EADCC5]"
-      : "bg-[#F9D4D8]";
+  // ====================================================
+  // OBSERVAÇÕES
+  //
+  // Recuperadas diretamente da transação.
+  // ====================================================
 
+  const observacoes =
+    transacao.observacoes?.trim() ?? "";
+
+  // ====================================================
   // INICIAR EDIÇÃO
+  // ====================================================
+
   function iniciarEdicao() {
-    if (!pendente) {
+
+    if (!transacao || !podeEditar) {
       return;
     }
 
+    setSolicitanteEditado(
+      transacao.solicitante
+    );
+
+    setHospitalEditado(
+      transacao.hospital
+    );
+
     setEditando(true);
+
     setErro("");
+
     setMensagem("");
   }
 
-  // SALVAR ALTERAÇÕES SIMULADAS
+  // ====================================================
+  // SALVAR ALTERAÇÕES
+  //
+  // Atualiza a base compartilhada da sessão.
+  // ====================================================
+
   function salvarEdicao() {
-    if (!pendente) {
+
+    if (!podeEditar || !editando) {
       return;
     }
 
     if (
-      ehSaidaHospital &&
-      (!solicitante.trim() || !hospital.trim())
+      !solicitanteEditado.trim() ||
+      !hospitalEditado.trim()
     ) {
-      setErro("Preencha os campos obrigatórios.");
+
+      setErro(
+        "Preencha os campos obrigatórios."
+      );
+
+      return;
+    }
+
+    const atualizado =
+      atualizarTransacao(
+        idTransacao,
+        {
+          solicitante:
+            solicitanteEditado,
+
+          hospital:
+            hospitalEditado,
+        },
+        dataReferencia
+      );
+
+    if (!atualizado) {
+
+      setErro(
+        "Não foi possível atualizar a transação."
+      );
+
       return;
     }
 
     setEditando(false);
+
+    setSolicitanteEditado("");
+
+    setHospitalEditado("");
+
     setErro("");
 
     setMensagem(
-      "Alterações realizadas apenas nesta demonstração. " +
-      "Nenhum dado foi gravado no banco de dados."
+      "Transação atualizada com sucesso nesta " +
+      "demonstração. As alterações foram salvas " +
+      "temporariamente na sessão do navegador."
     );
   }
 
+  // ====================================================
   // DESCARTAR ALTERAÇÕES
+  //
+  // Descarta somente a edição atual.
+  // Não remove alterações anteriormente salvas.
+  // ====================================================
+
   function descartarEdicao() {
-    setSolicitanteEditado(null);
-    setHospitalEditado(null);
+
+    setSolicitanteEditado("");
+
+    setHospitalEditado("");
 
     setEditando(false);
+
     setErro("");
+
     setMensagem("");
   }
 
+  // ====================================================
   // CANCELAR TRANSAÇÃO
-  function cancelarTransacao() {
+  //
+  // Atualiza o status na base compartilhada.
+  // ====================================================
+
+  function realizarCancelamento() {
+
     if (!pendente || editando) {
       return;
     }
@@ -336,32 +524,55 @@ function DetalhesTransacao() {
       return;
     }
 
-    setStatusLocal("Cancelada");
+    const cancelada =
+      cancelarTransacao(
+        idTransacao,
+        dataReferencia
+      );
+
+    if (!cancelada) {
+
+      setErro(
+        "Não foi possível cancelar a transação."
+      );
+
+      return;
+    }
+
     setEditando(false);
+
     setErro("");
 
     setMensagem(
-      "Transação cancelada apenas nesta demonstração. " +
-      "Nenhuma alteração foi gravada no banco de dados."
+      "Transação cancelada com sucesso nesta " +
+      "demonstração. A alteração foi salva " +
+      "temporariamente na sessão do navegador."
     );
   }
+
+  // ====================================================
+  // INTERFACE DA PÁGINA
+  // ====================================================
 
   return (
     <div className="flex min-h-screen bg-cinza-azulado">
 
       {/* ========================================
-          MS2 ESTOQUE
-          Novo Sidebar compartilhado da Bia
+          MS2 - ESTOQUE
+          Sidebar compartilhada da Bia
           ======================================== */}
+
       <Sidebar
         itens={MENU_ESTOQUE}
         usuario={usuarioEstoque}
       />
 
       {/* CONTEÚDO PRINCIPAL */}
+
       <main className="flex min-w-0 flex-1 flex-col px-12 py-12">
 
         {/* TÍTULO E SETA DE RETORNO */}
+
         <div className="mb-24 flex items-center gap-5">
 
           <Link
@@ -375,31 +586,41 @@ function DetalhesTransacao() {
           <h1 className="text-2xl font-bold text-azul-1">
             Detalhes da transação
           </h1>
+
         </div>
 
-        {/* PRIMEIRA LINHA:
-            ID, TIPO, DATA E STATUS */}
+        {/* ==========================================
+            PRIMEIRA LINHA
+            ID, TIPO, DATA E STATUS
+            ========================================== */}
+
         <section className="grid grid-cols-[1.4fr_0.85fr_0.85fr_0.65fr] items-end gap-10 px-2">
 
           {/* ID DA TRANSAÇÃO */}
+
           <Campo
             titulo="ID da transação"
             valor={transacao.id}
           />
 
           {/* TIPO */}
+
           <Campo
             titulo="Tipo"
             valor={tipoResumido}
           />
 
           {/* DATA */}
+
           <Campo
             titulo="Data"
-            valor={formatarData(transacao.data)}
+            valor={formatarData(
+              transacao.data
+            )}
           />
 
           {/* STATUS */}
+
           <div className="min-w-0">
 
             <p className="mb-3 text-xl font-semibold text-preto">
@@ -407,95 +628,198 @@ function DetalhesTransacao() {
             </p>
 
             <div className="flex h-9 items-center">
+
               <span
-                className={`inline-flex min-w-28 items-center justify-center rounded-full px-4 py-2 text-sm font-semibold text-azul-1 ${corStatus}`}
+                className={`inline-flex min-w-28 items-center justify-center rounded-full px-4 py-2 text-sm font-semibold text-azul-1 ${corStatus(
+                  status
+                )}`}
               >
                 {status}
               </span>
+
             </div>
+
           </div>
+
         </section>
 
-        {/* SEGUNDA LINHA:
-            SOLICITANTE, HOSPITAL E AÇÕES */}
+        {/* ==========================================
+            SEGUNDA LINHA
+
+            ENTRADA:
+            - ID do doador
+            - Responsável
+
+            SAÍDA PARA HOSPITAL:
+            - Solicitante
+            - Hospital
+
+            SAÍDA POR DESCARTE:
+            - Tipo de transação
+            - Responsável
+            ========================================== */}
+
         <section className="mt-20 grid grid-cols-[1fr_1.3fr_auto] items-end gap-8 px-2">
 
-          {/* DADOS DO SOLICITANTE */}
-          <div className="min-w-0">
+          {/* ========================================
+              ENTRADA POR DOAÇÃO
+              ======================================== */}
 
-            {editando && ehSaidaHospital ? (
-              <>
-                <label
-                  htmlFor="solicitante"
-                  className={classeLabel}
-                >
-                  Dados do solicitante
-                </label>
+          {ehEntrada && (
 
-                <input
-                  id="solicitante"
-                  type="text"
-                  value={solicitante}
-                  onChange={(evento) =>
-                    setSolicitanteEditado(
-                      evento.target.value
-                    )
-                  }
-                  className={classeInput}
-                />
-              </>
-            ) : (
+            <>
+
               <Campo
-                titulo="Dados do solicitante"
-                valor={solicitante}
+                titulo="ID do doador"
+                valor={
+                  transacao.doadorId || "—"
+                }
               />
-            )}
-          </div>
 
-          {/* HOSPITAL / UNIDADE */}
-          <div className="min-w-0">
-
-            {editando && ehSaidaHospital ? (
-              <>
-                <label
-                  htmlFor="hospital"
-                  className={classeLabel}
-                >
-                  Hospital / Unidade
-                </label>
-
-                <input
-                  id="hospital"
-                  type="text"
-                  value={hospital}
-                  onChange={(evento) =>
-                    setHospitalEditado(evento.target.value)
-                  }
-                  className={classeInput}
-                />
-              </>
-            ) : (
               <Campo
-                titulo="Hospital / Unidade"
-                valor={hospital}
+                titulo="Responsável"
+                valor={
+                  transacao.responsavel || "—"
+                }
               />
-            )}
-          </div>
+
+            </>
+
+          )}
 
           {/* ========================================
-              MS2 ESTOQUE
-              BOTÕES COMPARTILHADOS DA BIA
-
-              Editar e Cancelar:
-              somente para status Pendente.
+              SAÍDA POR DESCARTE
               ======================================== */}
+
+          {ehDescarte && (
+
+            <>
+
+              <Campo
+                titulo="Tipo de transação"
+                valor={transacao.tipo}
+              />
+
+              <Campo
+                titulo="Responsável"
+                valor={
+                  transacao.responsavel || "—"
+                }
+              />
+
+            </>
+
+          )}
+
+          {/* ========================================
+              SAÍDA PARA HOSPITAL
+              ======================================== */}
+
+          {ehSaidaHospital && (
+
+            <>
+
+              {/* DADOS DO SOLICITANTE */}
+
+              <div className="min-w-0">
+
+                {editando && podeEditar ? (
+
+                  <>
+
+                    <label
+                      htmlFor="solicitante"
+                      className={classeLabel}
+                    >
+                      Dados do solicitante
+                    </label>
+
+                    <input
+                      id="solicitante"
+                      type="text"
+                      value={solicitante}
+                      onChange={(evento) =>
+                        setSolicitanteEditado(
+                          evento.target.value
+                        )
+                      }
+                      className={classeInput}
+                    />
+
+                  </>
+
+                ) : (
+
+                  <Campo
+                    titulo="Dados do solicitante"
+                    valor={solicitante}
+                  />
+
+                )}
+
+              </div>
+
+              {/* HOSPITAL / UNIDADE */}
+
+              <div className="min-w-0">
+
+                {editando && podeEditar ? (
+
+                  <>
+
+                    <label
+                      htmlFor="hospital"
+                      className={classeLabel}
+                    >
+                      Hospital / Unidade
+                    </label>
+
+                    <input
+                      id="hospital"
+                      type="text"
+                      value={hospital}
+                      onChange={(evento) =>
+                        setHospitalEditado(
+                          evento.target.value
+                        )
+                      }
+                      className={classeInput}
+                    />
+
+                  </>
+
+                ) : (
+
+                  <Campo
+                    titulo="Hospital / Unidade"
+                    valor={hospital}
+                  />
+
+                )}
+
+              </div>
+
+            </>
+
+          )}
+
+          {/* ========================================
+              MS2 - ESTOQUE
+              Botões compartilhados da Bia
+              ======================================== */}
+
           <div className="flex h-9 items-center gap-3">
 
             {pendente && (
+
               <>
-                {editando ? (
+
+                {editando && podeEditar ? (
+
                   <>
+
                     {/* SALVAR ALTERAÇÕES */}
+
                     <Button
                       type="button"
                       variante="secundario"
@@ -507,6 +831,7 @@ function DetalhesTransacao() {
                     </Button>
 
                     {/* DESCARTAR ALTERAÇÕES */}
+
                     <Button
                       type="button"
                       variante="voltar"
@@ -516,38 +841,93 @@ function DetalhesTransacao() {
                     >
                       Descartar
                     </Button>
+
                   </>
+
                 ) : (
+
                   <>
+
                     {/* EDITAR TRANSAÇÃO */}
-                    <Button
-                      type="button"
-                      variante="secundario"
-                      tamanho="sm"
-                      onClick={iniciarEdicao}
-                      className="h-9 px-4 text-sm"
-                    >
-                      Editar
-                    </Button>
+
+                    {podeEditar && (
+
+                      <Button
+                        type="button"
+                        variante="secundario"
+                        tamanho="sm"
+                        onClick={iniciarEdicao}
+                        className="h-9 px-4 text-sm"
+                      >
+                        Editar
+                      </Button>
+
+                    )}
 
                     {/* CANCELAR TRANSAÇÃO */}
+
                     <Button
                       type="button"
                       variante="cancelar"
                       tamanho="sm"
-                      onClick={cancelarTransacao}
+                      onClick={realizarCancelamento}
                       className="h-9 px-4 text-sm"
                     >
                       Cancelar
                     </Button>
+
                   </>
+
                 )}
+
               </>
+
             )}
+
           </div>
+
         </section>
 
-        {/* BOLSAS UTILIZADAS */}
+        {/* ==========================================
+            MS2 - ESTOQUE
+            Dados complementares
+            ========================================== */}
+
+        {!ehDescarte && (
+
+          <section className="mt-10 grid grid-cols-2 gap-8 px-2">
+
+            <Campo
+              titulo="Tipo de transação"
+              valor={transacao.tipo}
+            />
+
+            {ehSaidaHospital && (
+
+              <Campo
+                titulo="Responsável"
+                valor={
+                  transacao.responsavel || "—"
+                }
+              />
+
+            )}
+
+          </section>
+
+        )}
+
+        {/* ==========================================
+            MS2 - ESTOQUE
+            Bolsas vinculadas à transação
+
+            Os IDs são links para a consulta
+            detalhada das bolsas.
+
+            Permite consultar inclusive bolsas
+            descartadas ou entregues a hospitais.
+            ========================================== */}
+
         <section className="mt-24 px-2">
 
           <h2 className="mb-6 text-xl font-bold text-preto">
@@ -555,11 +935,15 @@ function DetalhesTransacao() {
           </h2>
 
           <div className="overflow-x-auto bg-card">
+
             <table className="w-full border-collapse text-center text-sm">
 
               {/* CABEÇALHO */}
+
               <thead className="bg-[#D1E1F1] text-azul-1">
+
                 <tr>
+
                   <th className="px-4 py-3">
                     ID da Bolsa (s)
                   </th>
@@ -579,72 +963,187 @@ function DetalhesTransacao() {
                   <th className="px-4 py-3">
                     Validade
                   </th>
+
                 </tr>
+
               </thead>
 
               {/* REGISTROS */}
+
               <tbody>
-                {transacao.bolsas.map((bolsa) => (
-                  <tr
-                    key={bolsa.id}
-                    className="h-[86px] border-b border-gray-100 text-preto"
-                  >
-                    {/* ID DA BOLSA */}
-                    <td className="px-4 font-semibold">
-                      {bolsa.id}
+
+                {transacao.bolsas.map(
+                  (bolsa) => (
+
+                    <tr
+                      key={bolsa.id}
+                      className="h-[86px] border-b border-gray-100 text-preto"
+                    >
+
+                      {/* =================================
+                          ID DA BOLSA
+
+                          Link para a consulta detalhada.
+                          ================================= */}
+
+                      <td className="px-4 font-semibold">
+
+                        <Link
+                          href={`/admin/estoque/consulta/detalhe?id=${encodeURIComponent(
+                            bolsa.id
+                          )}`}
+                          aria-label={`Consultar detalhes da bolsa ${bolsa.id}`}
+                          title={`Consultar bolsa ${bolsa.id}`}
+                          className="font-semibold text-azul-1 hover:underline"
+                        >
+                          {bolsa.id}
+                        </Link>
+
+                      </td>
+
+                      {/* TIPO SANGUÍNEO */}
+
+                      <td className="px-4 font-semibold">
+                        {bolsa.tipoSanguineo}
+                      </td>
+
+                      {/* VOLUME */}
+
+                      <td className="px-4 font-semibold">
+                        {bolsa.volume}
+                      </td>
+
+                      {/* DATA DA COLETA */}
+
+                      <td className="px-4 font-semibold">
+
+                        {formatarData(
+                          bolsa.coleta
+                        )}
+
+                      </td>
+
+                      {/* VALIDADE */}
+
+                      <td className="px-4 font-semibold">
+
+                        {formatarData(
+                          bolsa.validade
+                        )}
+
+                      </td>
+
+                    </tr>
+
+                  )
+                )}
+
+                {/* NENHUMA BOLSA VINCULADA */}
+
+                {transacao.bolsas.length === 0 && (
+
+                  <tr>
+
+                    <td
+                      colSpan={5}
+                      className="px-4 py-12 text-gray-600"
+                    >
+                      Nenhuma bolsa vinculada à transação.
                     </td>
 
-                    {/* TIPO SANGUÍNEO */}
-                    <td className="px-4 font-semibold">
-                      {bolsa.tipoSanguineo}
-                    </td>
-
-                    {/* VOLUME */}
-                    <td className="px-4 font-semibold">
-                      {bolsa.volume}
-                    </td>
-
-                    {/* DATA DA COLETA */}
-                    <td className="px-4 font-semibold">
-                      {formatarData(bolsa.coleta)}
-                    </td>
-
-                    {/* VALIDADE */}
-                    <td className="px-4 font-semibold">
-                      {formatarData(bolsa.validade)}
-                    </td>
                   </tr>
-                ))}
+
+                )}
+
               </tbody>
+
             </table>
+
           </div>
+
+          {/* INFORMAÇÃO SOBRE CONSULTA DAS BOLSAS */}
+
+          {transacao.bolsas.length > 0 && (
+
+            <p className="mt-3 text-sm text-gray-600">
+              Clique no ID de uma bolsa para consultar
+              seus detalhes e histórico de movimentações.
+            </p>
+
+          )}
+
         </section>
 
-        {/* MENSAGEM DE ERRO */}
+        {/* ==========================================
+            MS2 - ESTOQUE
+            Observações da transação
+
+            Exibe as informações registradas
+            no momento da criação da transação.
+
+            Para descartes, apresenta o motivo
+            informado pelo responsável.
+            ========================================== */}
+
+        <section className="mt-14 px-2">
+
+          <h2 className="mb-4 text-xl font-bold text-preto">
+
+            {ehDescarte
+              ? "Motivo do descarte / Observações"
+              : "Observações"}
+
+          </h2>
+
+          <div className="min-h-[120px] whitespace-pre-wrap break-words rounded-md border border-gray-300 bg-card px-5 py-4 text-sm text-preto">
+
+            {observacoes || (
+
+              <span className="text-gray-500">
+                Nenhuma observação registrada.
+              </span>
+
+            )}
+
+          </div>
+
+        </section>
+
+        {/* ==========================================
+            MENSAGEM DE ERRO
+            ========================================== */}
+
         {erro && (
+
           <p
             role="alert"
             className="mx-2 mt-6 rounded-md bg-[#F9D4D8] px-4 py-3 font-medium text-red-800"
           >
             {erro}
           </p>
+
         )}
 
-        {/* MENSAGEM DE CONFIRMAÇÃO */}
+        {/* ==========================================
+            MENSAGEM DE CONFIRMAÇÃO
+            ========================================== */}
+
         {mensagem && (
+
           <p
             role="status"
             className="mx-2 mt-6 rounded-md bg-card px-4 py-3 font-medium text-azul-1"
           >
             {mensagem}
           </p>
+
         )}
 
         {/* ========================================
-            MS2 ESTOQUE
+            MS2 - ESTOQUE
             Botão Voltar padronizado da Bia
-            Destino: Lista de Transações
             ======================================== */}
+
         <div className="mt-auto flex justify-end px-2 pt-24">
 
           <ButtonLink
@@ -657,17 +1156,62 @@ function DetalhesTransacao() {
           </ButtonLink>
 
         </div>
+
       </main>
+
     </div>
   );
 }
 
+// ======================================================
+// MS2 - ESTOQUE
+// Preparar os parâmetros recebidos pela URL
+//
+// A chave reinicializa os estados da edição quando
+// outra transação é consultada.
+// ======================================================
 
-// O Suspense é obrigatório quando a página lê o "?id=" (useSearchParams).
+function DetalhesTransacaoComParametros() {
+
+  const parametros =
+    useSearchParams();
+
+  const id =
+    parametros.get("id") ?? "";
+
+  const dataReferencia = useSyncExternalStore(
+    inscreverNavegador,
+    obterDataHoje,
+    obterSnapshotServidor
+  );
+
+  if (!dataReferencia) {
+    return null;
+  }
+
+  return (
+    <DetalhesTransacao
+      key={`${dataReferencia}:${id}`}
+      id={id}
+      dataReferencia={dataReferencia}
+    />
+  );
+}
+
+// ======================================================
+// MS2 - ESTOQUE
+// Suspense necessário para exportação estática
+// ======================================================
+
 export default function DetalhesTransacaoPage() {
+
   return (
     <Suspense fallback={null}>
-      <DetalhesTransacao />
+      <DetalhesTransacaoComParametros />
     </Suspense>
   );
 }
+
+// ======================================================
+// FIM - DETALHES DA TRANSAÇÃO DO MS2 ESTOQUE
+// ======================================================

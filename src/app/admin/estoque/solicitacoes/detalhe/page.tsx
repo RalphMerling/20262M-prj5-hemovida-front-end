@@ -1,9 +1,12 @@
-
 "use client";
 
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { Suspense, useState } from "react";
+import {
+  Suspense,
+  useState,
+  useSyncExternalStore,
+} from "react";
 
 // ======================================================
 // INÍCIO - MS2 ESTOQUE
@@ -11,6 +14,7 @@ import { Suspense, useState } from "react";
 // ======================================================
 
 import { MENU_ESTOQUE } from "@/auth/menus";
+import { lerSessao, CARGO_POR_PERFIL } from "@/auth/sessao";
 import { Sidebar } from "@/components/layout/Sidebar";
 import {
   Button,
@@ -111,14 +115,21 @@ const solicitacoesIniciais: {
 ];
 
 // ======================================================
-// MS2 ESTOQUE
-// Identificação provisória até integração com autenticação
+// MS2 - ESTOQUE
+// Identificação do usuário autenticado
 // ======================================================
 
-const usuarioEstoque = {
-  nome: "Usuário de teste",
-  cargo: "Estoque",
-};
+function inscreverNavegador() {
+  return () => {};
+}
+
+function estaNoNavegador() {
+  return true;
+}
+
+function estaNoServidor() {
+  return false;
+}
 
 // FORMATAR DATA
 function formatarData(data: string): string {
@@ -254,6 +265,32 @@ const classeBotaoVoltar =
 // ======================================================
 
 function DetalhesSolicitacao() {
+
+  // ====================================================
+  // MS2 - ESTOQUE
+  // Recuperação do usuário autenticado
+  // ====================================================
+
+  const noNavegador = useSyncExternalStore(
+    inscreverNavegador,
+    estaNoNavegador,
+    estaNoServidor
+  );
+
+  const sessao = noNavegador ? lerSessao() : null;
+
+  const usuarioEstoque = {
+    nome: sessao?.nome ?? "",
+    cargo: sessao
+      ? CARGO_POR_PERFIL[sessao.perfil]
+      : "",
+  };
+
+  // ====================================================
+  // MS2 - ESTOQUE
+  // Identificação da solicitação consultada
+  // ====================================================
+
   const id = useSearchParams().get("id") ?? "";
 
   const solicitacao = buscarSolicitacao(id);
@@ -287,7 +324,7 @@ function DetalhesSolicitacao() {
     return (
       <div className="flex min-h-screen bg-cinza-azulado">
 
-        {/* MS2 ESTOQUE: SIDEBAR COMPARTILHADO DA BIA */}
+        {/* MS2 ESTOQUE: SIDEBAR COMPARTILHADA DA BIA */}
         <Sidebar
           itens={MENU_ESTOQUE}
           usuario={usuarioEstoque}
@@ -453,7 +490,7 @@ function DetalhesSolicitacao() {
 
       {/* ========================================
           MS2 ESTOQUE
-          Sidebar compartilhado criado pela Bia
+          Sidebar compartilhada criada pela Bia
           ======================================== */}
       <Sidebar
         itens={MENU_ESTOQUE}
@@ -815,8 +852,8 @@ function DetalhesSolicitacao() {
   );
 }
 
-
-// O Suspense é obrigatório quando a página lê o "?id=" (useSearchParams).
+// O Suspense é necessário na exportação estática
+// quando a página utiliza useSearchParams.
 export default function DetalhesSolicitacaoPage() {
   return (
     <Suspense fallback={null}>

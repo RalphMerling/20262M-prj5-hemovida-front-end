@@ -1,8 +1,11 @@
-
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import {
+  useMemo,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { Search } from "lucide-react";
 
 // ======================================================
@@ -11,6 +14,7 @@ import { Search } from "lucide-react";
 // ======================================================
 
 import { MENU_ESTOQUE } from "@/auth/menus";
+import { lerSessao, CARGO_POR_PERFIL } from "@/auth/sessao";
 import { Sidebar } from "@/components/layout/Sidebar";
 import {
   Button,
@@ -159,14 +163,21 @@ const solicitacoes: Solicitacao[] = Array.from(
 const ITENS_POR_PAGINA = 8;
 
 // ======================================================
-// MS2 ESTOQUE
-// Usuário provisório até a integração da autenticação
+// MS2 - ESTOQUE
+// Identificação do usuário autenticado
 // ======================================================
 
-const usuarioEstoque = {
-  nome: "Usuário de teste",
-  cargo: "Estoque",
-};
+function inscreverNavegador() {
+  return () => {};
+}
+
+function estaNoNavegador() {
+  return true;
+}
+
+function estaNoServidor() {
+  return false;
+}
 
 // FORMATAR DATA
 function formatarData(data: string): string {
@@ -204,6 +215,27 @@ function corStatus(
 // ======================================================
 
 export default function SolicitacoesPage() {
+
+  // ====================================================
+  // MS2 - ESTOQUE
+  // Recuperação do usuário autenticado
+  // ====================================================
+
+  const noNavegador = useSyncExternalStore(
+    inscreverNavegador,
+    estaNoNavegador,
+    estaNoServidor
+  );
+
+  const sessao = noNavegador ? lerSessao() : null;
+
+  const usuarioEstoque = {
+    nome: sessao?.nome ?? "",
+    cargo: sessao
+      ? CARGO_POR_PERFIL[sessao.perfil]
+      : "",
+  };
+
   // PESQUISA E PAGINAÇÃO
   const [busca, setBusca] = useState("");
 
@@ -263,7 +295,7 @@ export default function SolicitacoesPage() {
 
       {/* ========================================
           MS2 ESTOQUE
-          Sidebar compartilhado criado pela Bia
+          Sidebar compartilhada criada pela Bia
           ======================================== */}
       <Sidebar
         itens={MENU_ESTOQUE}
