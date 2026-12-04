@@ -1,89 +1,116 @@
-
 "use client";
 
-import { useState } from "react";
+import {
+  useCallback,
+  useMemo,
+  useState,
+  useSyncExternalStore,
+} from "react";
+
 import type { FormEvent } from "react";
 
 // ======================================================
-// INÍCIO - MS2 ESTOQUE
-// Integração com os componentes compartilhados da Bia
+// MS2 - ESTOQUE
+// Componentes compartilhados da Bia
 // ======================================================
 
 import { MENU_ESTOQUE } from "@/auth/menus";
+import { lerSessao, CARGO_POR_PERFIL } from "@/auth/sessao";
 import { Sidebar } from "@/components/layout/Sidebar";
+
 import {
   Button,
   ButtonLink,
 } from "@/components/ui/Button";
 
-// FIM - MS2 ESTOQUE
+// ======================================================
+// MS2 - ESTOQUE
+// Base compartilhada de bolsas
+// ======================================================
 
-// TIPOS PERMITIDOS NA NOVA TRANSAÇÃO
-// Saídas para hospitais pertencem ao fluxo de Solicitações.
-type TipoTransacao =
+import {
+  obterDataHoje,
+  dataValida,
+  tipoSanguineoValido,
+  TIPOS_SANGUINEOS,
+  VOLUME_PADRAO_BOLSA,
+  type Bolsa,
+} from "@/data/estoque/bolsas";
+
+// ======================================================
+// MS2 - ESTOQUE
+// Base compartilhada de transações
+// ======================================================
+
+import {
+  registrarNovaTransacao,
+  obterBolsasParaDescarte,
+  bolsaExisteNoHistorico,
+  EVENTO_TRANSACOES_ALTERADAS,
+  type TipoNovaTransacao,
+  type DadosBolsaNovaTransacao,
+} from "@/data/estoque/transacoes";
+
+// ======================================================
+// TIPOS PERMITIDOS NO FORMULÁRIO
+//
+// Saídas para hospitais pertencem ao fluxo
+// de Solicitações.
+// ======================================================
+
+type TipoTransacaoFormulario =
   | ""
-  | "Entrada por doação"
-  | "Saída por descarte";
-
-type Bolsa = {
-  id: string;
-  tipoSanguineo: string;
-  volume: number;
-};
-
-// TIPOS SANGUÍNEOS
-const tiposSanguineos = [
-  "O+",
-  "O-",
-  "A+",
-  "A-",
-  "B+",
-  "B-",
-  "AB+",
-  "AB-",
-];
-
-// ESTOQUE SIMULADO
-// Mantidos os 46 registros demonstrativos.
-const bolsasEstoque: Bolsa[] = Array.from(
-  { length: 46 },
-  (_, indice) => ({
-    id: `BOL-${String(indice + 1).padStart(3, "0")}`,
-    tipoSanguineo:
-      tiposSanguineos[indice % tiposSanguineos.length],
-    volume: 450,
-  })
-);
+  | TipoNovaTransacao;
 
 // ======================================================
-// MS2 ESTOQUE
-// Usuário provisório até integração da autenticação
+// IDENTIFICAÇÃO DO NAVEGADOR
 // ======================================================
 
-const usuarioEstoque = {
-  nome: "Usuário de teste",
-  cargo: "Estoque",
-};
-
-// DATA LOCAL NO FORMATO AAAA-MM-DD
-function dataAtualLocal(): string {
-  const hoje = new Date();
-
-  const ano = hoje.getFullYear();
-
-  const mes = String(
-    hoje.getMonth() + 1
-  ).padStart(2, "0");
-
-  const dia = String(
-    hoje.getDate()
-  ).padStart(2, "0");
-
-  return `${ano}-${mes}-${dia}`;
+function inscreverNavegador() {
+  return () => {};
 }
 
+function estaNoNavegador() {
+  return true;
+}
+
+function estaNoServidor() {
+  return false;
+}
+
+function obterSnapshotServidor() {
+  return "";
+}
+
+// ======================================================
+// MONITORAR ALTERAÇÕES NAS TRANSAÇÕES
+// ======================================================
+
+function inscreverTransacoes(
+  atualizar: () => void
+) {
+
+  window.addEventListener(
+    EVENTO_TRANSACOES_ALTERADAS,
+    atualizar
+  );
+
+  return () => {
+
+    window.removeEventListener(
+      EVENTO_TRANSACOES_ALTERADAS,
+      atualizar
+    );
+
+  };
+}
+
+// ======================================================
 // ESTILOS COMPARTILHADOS DA TELA
-// MS2 ESTOQUE: aplicadas as cores globais da Bia.
+//
+// Mantida a padronização definida pela Bia.
+// ======================================================
+
 const classeLabel =
   "mb-3 block text-[20px] font-semibold text-preto";
 
@@ -92,295 +119,707 @@ const classeCampo =
   "bg-card px-3 text-sm text-preto outline-none " +
   "placeholder:text-gray-400 focus:border-azul-2";
 
-// MS2 ESTOQUE
-// Os botões utilizam os componentes compartilhados.
-// Esta classe preserva a altura e os espaçamentos
-// do formulário existente.
 const classeBotaoAdicionar =
   "h-[38px] shrink-0 rounded-sm px-3 text-sm";
 
 // ======================================================
-// MS2 ESTOQUE
-// Nova Transação adaptada ao Design System da Bia.
-// Mantidas as regras, os campos e a navegação original.
+// MS2 - ESTOQUE
+// Nova transação
+//
+// Utiliza as bases compartilhadas de bolsas
+// e transações.
+//
+// As movimentações são registradas na sessão
+// do navegador, sem acesso ao banco de dados.
 // ======================================================
 
 export default function NovaTransacaoPage() {
 
-  // TIPO DE TRANSAÇÃO
-  const [tipoTransacao, setTipoTransacao] =
-    useState<TipoTransacao>("");
+  // ====================================================
+  // RECUPERAR USUÁRIO AUTENTICADO
+  // ====================================================
 
-  const [dataColeta, setDataColeta] =
-    useState("");
+  const noNavegador = useSyncExternalStore(
+    inscreverNavegador,
+    estaNoNavegador,
+    estaNoServidor
+  );
 
+  const sessao = noNavegador
+    ? lerSessao()
+    : null;
+
+  const usuarioEstoque = {
+    nome: sessao?.nome ?? "",
+
+    cargo: sessao
+      ? CARGO_POR_PERFIL[sessao.perfil]
+      : "",
+  };
+
+  // ====================================================
+  // DATA DE REFERÊNCIA
+  //
+  // Obtida diretamente no navegador.
+  // ====================================================
+
+  const dataReferencia = useSyncExternalStore(
+    inscreverNavegador,
+    obterDataHoje,
+    obterSnapshotServidor
+  );
+
+  // ====================================================
+  // CONSULTAR BOLSAS ELEGÍVEIS PARA DESCARTE
+  //
+  // Exclui:
+  // - Bolsas em uso
+  // - Bolsas já descartadas
+  // - Bolsas vinculadas a transações pendentes
+  // ====================================================
+
+  const obterSnapshotBolsas = useCallback(
+    () => {
+
+      if (!dataReferencia) {
+        return "";
+      }
+
+      return JSON.stringify(
+        obterBolsasParaDescarte(
+          dataReferencia
+        )
+      );
+
+    },
+    [dataReferencia]
+  );
+
+  const snapshotBolsas = useSyncExternalStore(
+    inscreverTransacoes,
+    obterSnapshotBolsas,
+    obterSnapshotServidor
+  );
+
+  const bolsasEstoque = useMemo<Bolsa[]>(
+    () => {
+
+      if (!snapshotBolsas) {
+        return [];
+      }
+
+      return JSON.parse(
+        snapshotBolsas
+      ) as Bolsa[];
+
+    },
+    [snapshotBolsas]
+  );
+
+  // ====================================================
+  // CAMPOS DO FORMULÁRIO
+  // ====================================================
+
+  const [
+    tipoTransacao,
+    setTipoTransacao,
+  ] = useState<TipoTransacaoFormulario>("");
+
+  const [
+    dataColeta,
+    setDataColeta,
+  ] = useState("");
+
+  const [
+    doadorId,
+    setDoadorId,
+  ] = useState("");
+
+  // ====================================================
   // CAMPOS PARA ENTRADA POR DOAÇÃO
-  const [codigoNovaBolsa, setCodigoNovaBolsa] =
-    useState("");
+  // ====================================================
 
-  const [tipoSanguineo, setTipoSanguineo] =
-    useState("");
+  const [
+    codigoNovaBolsa,
+    setCodigoNovaBolsa,
+  ] = useState("");
 
-  const [volume, setVolume] =
-    useState("450");
+  const [
+    tipoSanguineo,
+    setTipoSanguineo,
+  ] = useState("");
 
+  const [
+    volume,
+    setVolume,
+  ] = useState(
+    String(VOLUME_PADRAO_BOLSA)
+  );
+
+  // ====================================================
   // CAMPO PARA SAÍDA POR DESCARTE
-  const [bolsaSelecionada, setBolsaSelecionada] =
-    useState("");
+  // ====================================================
 
+  const [
+    bolsaSelecionada,
+    setBolsaSelecionada,
+  ] = useState("");
+
+  // ====================================================
   // BOLSAS ADICIONADAS À TRANSAÇÃO
+  // ====================================================
+
   const [
     bolsasAdicionadas,
     setBolsasAdicionadas,
-  ] = useState<Bolsa[]>([]);
+  ] = useState<DadosBolsaNovaTransacao[]>([]);
 
+  // ====================================================
   // OBSERVAÇÕES
-  const [observacoes, setObservacoes] =
+  // ====================================================
+
+  const [
+    observacoes,
+    setObservacoes,
+  ] = useState("");
+
+  // ====================================================
+  // MENSAGENS
+  // ====================================================
+
+  const [erro, setErro] =
     useState("");
 
-  // MENSAGENS
-  const [erro, setErro] = useState("");
-  const [mensagem, setMensagem] = useState("");
+  const [mensagem, setMensagem] =
+    useState("");
 
+  // ====================================================
   // IDENTIFICAR TIPO SELECIONADO
+  // ====================================================
+
   const ehEntrada =
     tipoTransacao === "Entrada por doação";
 
   const ehDescarte =
     tipoTransacao === "Saída por descarte";
 
-  // ALTERAR TIPO DE TRANSAÇÃO
-  function alterarTipo(valor: TipoTransacao) {
-    setTipoTransacao(valor);
+  // ====================================================
+  // LIMPAR CAMPOS DE IDENTIFICAÇÃO DA BOLSA
+  // ====================================================
+
+  function limparCamposBolsa() {
+
+    setCodigoNovaBolsa("");
+
+    setTipoSanguineo("");
+
+    setVolume(
+      String(VOLUME_PADRAO_BOLSA)
+    );
+
+    setBolsaSelecionada("");
+  }
+
+  // ====================================================
+  // LIMPAR FORMULÁRIO
+  // ====================================================
+
+  function limparFormulario() {
 
     setDataColeta("");
-    setCodigoNovaBolsa("");
-    setTipoSanguineo("");
-    setVolume("450");
-    setBolsaSelecionada("");
+
+    setDoadorId("");
+
     setBolsasAdicionadas([]);
+
     setObservacoes("");
+
+    limparCamposBolsa();
+  }
+
+  // ====================================================
+  // ALTERAR TIPO DE TRANSAÇÃO
+  // ====================================================
+
+  function alterarTipo(
+    valor: TipoTransacaoFormulario
+  ) {
+
+    setTipoTransacao(valor);
+
+    limparFormulario();
+
     setErro("");
+
     setMensagem("");
   }
 
-  // ADICIONAR BOLSA
+  // ====================================================
+  // ADICIONAR BOLSA À TRANSAÇÃO
+  // ====================================================
+
   function adicionarBolsa() {
+
     setErro("");
     setMensagem("");
 
     if (!tipoTransacao) {
-      setErro("Selecione o tipo de transação.");
+
+      setErro(
+        "Selecione o tipo de transação."
+      );
+
       return;
     }
 
-    let novaBolsa: Bolsa;
+    let novaBolsa: DadosBolsaNovaTransacao;
 
+    // ==================================================
     // ENTRADA POR DOAÇÃO
+    // ==================================================
+
     if (ehEntrada) {
+
       const codigo =
-        codigoNovaBolsa.trim().toUpperCase();
+        codigoNovaBolsa
+          .trim()
+          .toUpperCase();
 
       // VALIDAR ID DA BOLSA
-      if (!/^BOL-\d{3,}$/.test(codigo)) {
+
+      if (
+        !/^BOL-\d{3,}$/.test(codigo)
+      ) {
+
         setErro(
           "Informe o ID da bolsa no formato BOL-047."
         );
+
         return;
       }
 
       // VALIDAR TIPO SANGUÍNEO
-      if (!tipoSanguineo) {
-        setErro("Selecione o tipo sanguíneo.");
+
+      if (
+        !tipoSanguineoValido(
+          tipoSanguineo
+        )
+      ) {
+
+        setErro(
+          "Selecione um tipo sanguíneo válido."
+        );
+
         return;
       }
 
       // VALIDAR VOLUME
-      const volumeNumerico = Number(volume);
+
+      const volumeNumerico =
+        Number(volume);
 
       if (
         !Number.isFinite(volumeNumerico) ||
         volumeNumerico <= 0
       ) {
-        setErro("Informe um volume válido.");
+
+        setErro(
+          "Informe um volume válido."
+        );
+
         return;
       }
 
-      // IMPEDIR ID JÁ EXISTENTE NO ESTOQUE SIMULADO
+      // IMPEDIR REUTILIZAÇÃO DE ID
+      //
+      // A pesquisa considera todas as transações,
+      // inclusive as bolsas já descartadas.
+
       if (
-        bolsasEstoque.some(
-          (bolsa) => bolsa.id === codigo
+        bolsaExisteNoHistorico(
+          codigo,
+          obterDataHoje()
         )
       ) {
+
         setErro(
-          "Esse ID já existe no estoque simulado."
+          `A bolsa ${codigo} já foi cadastrada anteriormente. ` +
+          "O ID não pode ser reutilizado."
         );
+
         return;
       }
 
       novaBolsa = {
         id: codigo,
+
         tipoSanguineo,
+
         volume: volumeNumerico,
       };
+
     } else {
 
-      // SAÍDA POR DESCARTE:
-      // SELECIONAR BOLSA EXISTENTE
-      const encontrada = bolsasEstoque.find(
-        (bolsa) =>
-          bolsa.id === bolsaSelecionada
-      );
+      // ================================================
+      // SAÍDA POR DESCARTE
+      //
+      // Utiliza exclusivamente bolsas existentes
+      // no estoque atualizado e elegíveis.
+      // ================================================
+
+      const encontrada =
+        obterBolsasParaDescarte(
+          obterDataHoje()
+        ).find(
+          (bolsa) =>
+            bolsa.id === bolsaSelecionada
+        );
 
       if (!encontrada) {
+
         setErro(
-          "Selecione uma bolsa existente para descarte."
+          "Selecione uma bolsa disponível para descarte."
         );
+
         return;
       }
 
-      novaBolsa = encontrada;
+      novaBolsa = {
+        id: encontrada.id,
+
+        tipoSanguineo:
+          encontrada.tipo,
+
+        volume:
+          encontrada.volume,
+      };
+
     }
 
-    // NÃO PERMITIR BOLSA DUPLICADA
+    // ==================================================
+    // IMPEDIR BOLSAS DUPLICADAS NA MESMA TRANSAÇÃO
+    // ==================================================
+
     if (
       bolsasAdicionadas.some(
-        (bolsa) => bolsa.id === novaBolsa.id
+        (bolsa) =>
+          bolsa.id === novaBolsa.id
       )
     ) {
-      setErro("Esta bolsa já foi adicionada.");
+
+      setErro(
+        "Esta bolsa já foi adicionada."
+      );
+
       return;
     }
 
     // ADICIONAR BOLSA À LISTA
-    setBolsasAdicionadas((anteriores) => [
-      ...anteriores,
-      novaBolsa,
-    ]);
 
-    // LIMPAR CAMPOS
-    setCodigoNovaBolsa("");
-    setTipoSanguineo("");
-    setVolume("450");
-    setBolsaSelecionada("");
+    setBolsasAdicionadas(
+      (anteriores) => [
+        ...anteriores,
+        novaBolsa,
+      ]
+    );
+
+    // LIMPAR CAMPOS PARA A PRÓXIMA BOLSA
+
+    limparCamposBolsa();
   }
 
-  // REMOVER BOLSA
-  function removerBolsa(id: string) {
-    setBolsasAdicionadas((anteriores) =>
-      anteriores.filter(
-        (bolsa) => bolsa.id !== id
-      )
+  // ====================================================
+  // REMOVER BOLSA DO FORMULÁRIO
+  //
+  // Não altera o estoque.
+  // Remove somente a bolsa da transação
+  // que ainda está sendo preparada.
+  // ====================================================
+
+  function removerBolsa(
+    id: string
+  ) {
+
+    setBolsasAdicionadas(
+      (anteriores) =>
+        anteriores.filter(
+          (bolsa) =>
+            bolsa.id !== id
+        )
     );
 
     setErro("");
+
     setMensagem("");
   }
 
-  // REGISTRAR TRANSAÇÃO SIMULADA
+  // ====================================================
+  // REGISTRAR NOVA TRANSAÇÃO
+  //
+  // A base compartilhada realiza uma segunda
+  // validação antes de registrar a movimentação.
+  // ====================================================
+
   function registrarTransacao(
     evento: FormEvent<HTMLFormElement>
   ) {
+
     evento.preventDefault();
 
     setErro("");
     setMensagem("");
 
-    // VALIDAR TIPO
-    if (!tipoTransacao) {
-      setErro("Selecione o tipo de transação.");
+    const hoje =
+      obterDataHoje();
+
+    // ==================================================
+    // VALIDAR USUÁRIO AUTENTICADO
+    // ==================================================
+
+    const sessaoAtual =
+      lerSessao();
+
+    if (!sessaoAtual) {
+
+      setErro(
+        "Não foi possível identificar o usuário autenticado. " +
+        "Realize o login novamente."
+      );
+
       return;
     }
 
-    // VALIDAR DATA DE COLETA
-    if (ehEntrada && !dataColeta) {
-      setErro("Informe a data da coleta.");
+    // ==================================================
+    // VALIDAR TIPO DE TRANSAÇÃO
+    // ==================================================
+
+    if (!tipoTransacao) {
+
+      setErro(
+        "Selecione o tipo de transação."
+      );
+
+      return;
+    }
+
+    // ==================================================
+    // VALIDAR DOADOR
+    // ==================================================
+
+    if (
+      ehEntrada &&
+      !doadorId.trim()
+    ) {
+
+      setErro(
+        "Informe o ID do doador."
+      );
+
       return;
     }
 
     if (
       ehEntrada &&
-      dataColeta > dataAtualLocal()
+      !/^[A-Z0-9-]+$/.test(
+        doadorId.trim().toUpperCase()
+      )
     ) {
+
+      setErro(
+        "Informe um ID de doador válido."
+      );
+
+      return;
+    }
+
+    // ==================================================
+    // VALIDAR DATA DA COLETA
+    // ==================================================
+
+    if (
+      ehEntrada &&
+      !dataValida(dataColeta)
+    ) {
+
+      setErro(
+        "Informe uma data de coleta válida."
+      );
+
+      return;
+    }
+
+    if (
+      ehEntrada &&
+      dataColeta > hoje
+    ) {
+
       setErro(
         "A data da coleta não pode ser futura."
       );
+
       return;
     }
 
+    // ==================================================
     // VALIDAR BOLSAS
-    if (bolsasAdicionadas.length === 0) {
+    // ==================================================
+
+    if (
+      bolsasAdicionadas.length === 0
+    ) {
+
       setErro(
         "Adicione pelo menos uma bolsa."
       );
+
       return;
     }
 
+    // ==================================================
     // VALIDAR MOTIVO DO DESCARTE
+    // ==================================================
+
     if (
       ehDescarte &&
       !observacoes.trim()
     ) {
+
       setErro(
         "Informe o motivo do descarte nas observações."
       );
+
       return;
     }
 
-    // CONFIRMAÇÃO
+    // ==================================================
+    // CONFIRMAR REGISTRO
+    // ==================================================
+
+    const quantidade =
+      bolsasAdicionadas.length;
+
     const confirmar = window.confirm(
-      "Deseja simular o registro desta transação?"
+
+      ehEntrada
+
+        ? `Confirma a entrada de ${quantidade} bolsa(s) no estoque simulado?`
+
+        : `Confirma o descarte de ${quantidade} bolsa(s) do estoque simulado?`
+
     );
 
     if (!confirmar) {
       return;
     }
 
-    // DADOS DA TRANSAÇÃO SIMULADA
-    const dados = {
-      tipoTransacao,
-      dataColeta: ehEntrada
-        ? dataColeta
-        : null,
-      bolsas: bolsasAdicionadas,
-      observacoes,
-    };
+    // ==================================================
+    // REGISTRAR TRANSAÇÃO NA BASE COMPARTILHADA
+    //
+    // A movimentação será armazenada na sessão.
+    // ==================================================
 
-    console.log(
-      "Transação simulada:",
-      dados
-    );
+    const resultado =
+      registrarNovaTransacao(
+        {
+
+          tipo: tipoTransacao,
+
+          dataColeta: ehEntrada
+            ? dataColeta
+            : undefined,
+
+          doadorId: ehEntrada
+            ? doadorId
+            : undefined,
+
+          bolsas:
+            bolsasAdicionadas,
+
+          observacoes,
+
+          responsavel:
+            sessaoAtual.nome,
+
+        },
+        hoje
+      );
+
+    // ==================================================
+    // TRATAR ERRO
+    // ==================================================
+
+    if (!resultado.sucesso) {
+
+      setErro(
+        resultado.erro
+      );
+
+      return;
+    }
+
+    // ==================================================
+    // REGISTRO REALIZADO COM SUCESSO
+    // ==================================================
+
+    const idTransacao =
+      resultado.transacao.id;
+
+    limparFormulario();
+
+    setTipoTransacao("");
 
     setMensagem(
-      "Transação validada na demonstração. " +
-      "Nenhuma alteração foi gravada no banco de dados."
+
+      `Transação ${idTransacao} registrada com sucesso. ` +
+
+      (
+        ehEntrada
+
+          ? `${quantidade} bolsa(s) adicionada(s) ao estoque simulado. `
+
+          : `${quantidade} bolsa(s) retirada(s) do estoque simulado. `
+      ) +
+
+      "As alterações foram armazenadas na sessão do navegador. " +
+
+      "Nenhuma informação foi gravada no banco de dados."
+
     );
   }
+
+  // ====================================================
+  // INTERFACE DA PÁGINA
+  // ====================================================
 
   return (
     <div className="flex min-h-screen bg-cinza-azulado">
 
       {/* ========================================
-          MS2 ESTOQUE
-          Sidebar compartilhado criado pela Bia
+          MS2 - ESTOQUE
+          Sidebar compartilhada da Bia
           ======================================== */}
+
       <Sidebar
         itens={MENU_ESTOQUE}
         usuario={usuarioEstoque}
       />
 
       {/* ÁREA PRINCIPAL */}
+
       <main className="flex min-w-0 flex-1 flex-col px-8 py-12">
 
         {/* CENTRALIZAÇÃO DO CONTEÚDO */}
+
         <div className="mx-auto flex w-full max-w-[900px] flex-1 flex-col">
 
           {/* TÍTULO */}
+
           <h1 className="mb-12 text-2xl font-bold text-azul-1">
             Nova transação
           </h1>
 
           {/* FORMULÁRIO */}
+
           <form
             onSubmit={registrarTransacao}
             className="flex flex-1 flex-col px-9"
@@ -388,11 +827,17 @@ export default function NovaTransacaoPage() {
 
             <div className="flex-1">
 
-              {/* PRIMEIRA LINHA */}
+              {/* ==================================
+                  PRIMEIRA LINHA
+                  Tipo de transação e data da coleta
+                  ================================== */}
+
               <div className="grid grid-cols-2 gap-8">
 
                 {/* TIPO DE TRANSAÇÃO */}
+
                 <div>
+
                   <label
                     htmlFor="tipoTransacao"
                     className={classeLabel}
@@ -405,7 +850,7 @@ export default function NovaTransacaoPage() {
                     value={tipoTransacao}
                     onChange={(evento) =>
                       alterarTipo(
-                        evento.target.value as TipoTransacao
+                        evento.target.value as TipoTransacaoFormulario
                       )
                     }
                     className={
@@ -416,7 +861,11 @@ export default function NovaTransacaoPage() {
                     }
                     required
                   >
-                    <option value="" disabled>
+
+                    <option
+                      value=""
+                      disabled
+                    >
                       Informe o tipo de transação
                     </option>
 
@@ -427,25 +876,35 @@ export default function NovaTransacaoPage() {
                     <option value="Saída por descarte">
                       Saída por descarte
                     </option>
+
                   </select>
+
                 </div>
 
                 {/* DATA DA COLETA */}
+
                 <div>
+
                   <label
                     htmlFor="dataColeta"
                     className={classeLabel}
                   >
                     Data da coleta
+                    {ehEntrada ? " *" : ""}
                   </label>
 
                   <input
                     id="dataColeta"
                     type="date"
                     value={dataColeta}
-                    max={dataAtualLocal()}
+                    max={
+                      dataReferencia ||
+                      undefined
+                    }
                     onChange={(evento) =>
-                      setDataColeta(evento.target.value)
+                      setDataColeta(
+                        evento.target.value
+                      )
                     }
                     disabled={!ehEntrada}
                     required={ehEntrada}
@@ -455,10 +914,55 @@ export default function NovaTransacaoPage() {
                       "disabled:bg-gray-100"
                     }
                   />
+
                 </div>
+
               </div>
 
-              {/* SEGUNDA LINHA */}
+              {/* ==================================
+                  MS2 - ESTOQUE
+                  Identificação do doador
+                  Disponível somente para entrada
+                  ================================== */}
+
+              {ehEntrada && (
+
+                <div className="mt-8">
+
+                  <label
+                    htmlFor="doadorId"
+                    className={classeLabel}
+                  >
+                    ID do doador *
+                  </label>
+
+                  <input
+                    id="doadorId"
+                    type="text"
+                    value={doadorId}
+                    onChange={(evento) =>
+                      setDoadorId(
+                        evento.target.value.toUpperCase()
+                      )
+                    }
+                    placeholder="Informe o ID do doador. Ex.: DOA-047"
+                    className={classeCampo}
+                    required
+                  />
+
+                  <p className="mt-2 text-xs text-gray-600">
+                    Identificação simulada do doador.
+                  </p>
+
+                </div>
+
+              )}
+
+              {/* ==================================
+                  SEGUNDA LINHA
+                  Bolsas da transação
+                  ================================== */}
+
               <div className="mt-14">
 
                 <label className={classeLabel}>
@@ -466,7 +970,9 @@ export default function NovaTransacaoPage() {
                 </label>
 
                 {/* SEM TIPO SELECIONADO */}
+
                 {!tipoTransacao && (
+
                   <div className="flex items-center gap-2">
 
                     <div
@@ -479,7 +985,6 @@ export default function NovaTransacaoPage() {
                       Buscar bolsa por ID ou tipo sanguíneo
                     </div>
 
-                    {/* MS2 ESTOQUE: BUTTON DA BIA */}
                     <Button
                       type="button"
                       variante="secundario"
@@ -489,14 +994,21 @@ export default function NovaTransacaoPage() {
                     >
                       + Adicionar bolsa
                     </Button>
+
                   </div>
+
                 )}
 
-                {/* ENTRADA POR DOAÇÃO */}
+                {/* ==================================
+                    ENTRADA POR DOAÇÃO
+                    ================================== */}
+
                 {ehEntrada && (
+
                   <div className="space-y-4">
 
                     {/* ID DA NOVA BOLSA E BOTÃO */}
+
                     <div className="flex items-center gap-2">
 
                       <input
@@ -515,7 +1027,6 @@ export default function NovaTransacaoPage() {
                         }
                       />
 
-                      {/* MS2 ESTOQUE: BUTTON DA BIA */}
                       <Button
                         type="button"
                         variante="secundario"
@@ -525,13 +1036,17 @@ export default function NovaTransacaoPage() {
                       >
                         + Adicionar bolsa
                       </Button>
+
                     </div>
 
                     {/* TIPO SANGUÍNEO E VOLUME */}
+
                     <div className="grid grid-cols-2 gap-4">
 
                       {/* TIPO SANGUÍNEO */}
+
                       <div>
+
                         <label
                           htmlFor="tipoSanguineo"
                           className="mb-2 block text-sm font-semibold text-azul-1"
@@ -549,25 +1064,32 @@ export default function NovaTransacaoPage() {
                           }
                           className={classeCampo}
                         >
+
                           <option value="">
                             Selecione o tipo sanguíneo
                           </option>
 
-                          {tiposSanguineos.map(
+                          {TIPOS_SANGUINEOS.map(
                             (tipo) => (
+
                               <option
                                 key={tipo}
                                 value={tipo}
                               >
                                 {tipo}
                               </option>
+
                             )
                           )}
+
                         </select>
+
                       </div>
 
                       {/* VOLUME */}
+
                       <div>
+
                         <label
                           htmlFor="volume"
                           className="mb-2 block text-sm font-semibold text-azul-1"
@@ -579,6 +1101,7 @@ export default function NovaTransacaoPage() {
                           id="volume"
                           type="number"
                           min="1"
+                          step="any"
                           value={volume}
                           onChange={(evento) =>
                             setVolume(
@@ -587,101 +1110,143 @@ export default function NovaTransacaoPage() {
                           }
                           className={classeCampo}
                         />
+
                       </div>
+
                     </div>
+
                   </div>
+
                 )}
 
-                {/* SAÍDA POR DESCARTE */}
+                {/* ==================================
+                    SAÍDA POR DESCARTE
+                    ================================== */}
+
                 {ehDescarte && (
-                  <div className="flex items-center gap-2">
 
-                    {/* SELECIONAR BOLSA EXISTENTE */}
-                    <select
-                      aria-label="Selecione uma bolsa para descarte"
-                      value={bolsaSelecionada}
-                      onChange={(evento) =>
-                        setBolsaSelecionada(
-                          evento.target.value
-                        )
-                      }
-                      className={
-                        classeCampo +
-                        " min-w-0 flex-1"
-                      }
-                    >
-                      <option value="">
-                        Buscar bolsa por ID ou tipo sanguíneo
-                      </option>
+                  <div>
 
-                      {bolsasEstoque
-                        .filter(
-                          (bolsa) =>
-                            !bolsasAdicionadas.some(
-                              (item) =>
-                                item.id === bolsa.id
+                    <div className="flex items-center gap-2">
+
+                      {/* BOLSAS ELEGÍVEIS PARA DESCARTE */}
+
+                      <select
+                        aria-label="Selecione uma bolsa para descarte"
+                        value={bolsaSelecionada}
+                        onChange={(evento) =>
+                          setBolsaSelecionada(
+                            evento.target.value
+                          )
+                        }
+                        className={
+                          classeCampo +
+                          " min-w-0 flex-1"
+                        }
+                      >
+
+                        <option value="">
+                          Buscar bolsa por ID ou tipo sanguíneo
+                        </option>
+
+                        {bolsasEstoque
+                          .filter(
+                            (bolsa) =>
+                              !bolsasAdicionadas.some(
+                                (item) =>
+                                  item.id === bolsa.id
+                              )
+                          )
+                          .map(
+                            (bolsa) => (
+
+                              <option
+                                key={bolsa.id}
+                                value={bolsa.id}
+                              >
+                                {bolsa.id} — {bolsa.tipo} — {bolsa.status}
+                              </option>
+
                             )
-                        )
-                        .map((bolsa) => (
-                          <option
-                            key={bolsa.id}
-                            value={bolsa.id}
-                          >
-                            {bolsa.id} — {bolsa.tipoSanguineo}
-                          </option>
-                        ))}
-                    </select>
+                          )}
 
-                    {/* MS2 ESTOQUE: BUTTON DA BIA */}
-                    <Button
-                      type="button"
-                      variante="secundario"
-                      tamanho="sm"
-                      onClick={adicionarBolsa}
-                      className={classeBotaoAdicionar}
-                    >
-                      + Adicionar bolsa
-                    </Button>
+                      </select>
+
+                      <Button
+                        type="button"
+                        variante="secundario"
+                        tamanho="sm"
+                        onClick={adicionarBolsa}
+                        className={classeBotaoAdicionar}
+                      >
+                        + Adicionar bolsa
+                      </Button>
+
+                    </div>
+
+                    <p className="mt-2 text-xs text-gray-600">
+                      Bolsas em uso ou vinculadas a transações
+                      pendentes não estão disponíveis para descarte.
+                    </p>
+
                   </div>
+
                 )}
 
-                {/* BOLSAS ADICIONADAS */}
+                {/* ==================================
+                    BOLSAS ADICIONADAS
+                    ================================== */}
+
                 {bolsasAdicionadas.length > 0 && (
+
                   <div className="mt-5 flex flex-wrap gap-3">
+
                     {bolsasAdicionadas.map(
                       (bolsa) => (
+
                         <div
                           key={bolsa.id}
                           className="flex items-center gap-3 rounded-md border border-gray-300 bg-card px-4 py-2"
                         >
 
                           {/* IDENTIFICAÇÃO */}
+
                           <span className="text-sm font-semibold text-azul-1">
                             {bolsa.id} — {bolsa.tipoSanguineo}
                           </span>
 
-                          {/* MS2 ESTOQUE:
-                              BUTTON PARA REMOVER BOLSA */}
+                          {/* REMOVER BOLSA */}
+
                           <Button
                             type="button"
                             variante="cancelar"
                             tamanho="sm"
                             onClick={() =>
-                              removerBolsa(bolsa.id)
+                              removerBolsa(
+                                bolsa.id
+                              )
                             }
                             aria-label={`Remover ${bolsa.id}`}
                             className="h-7 min-w-7 px-2 py-0 text-sm"
                           >
                             ×
                           </Button>
+
                         </div>
+
                       )
                     )}
+
                   </div>
+
                 )}
+
               </div>
 
-              {/* OBSERVAÇÕES */}
+              {/* ==================================
+                  OBSERVAÇÕES
+                  ================================== */}
+
               <div className="mt-16">
 
                 <label
@@ -704,7 +1269,9 @@ export default function NovaTransacaoPage() {
                   required={ehDescarte}
                   placeholder={
                     ehDescarte
+
                       ? "Informe o motivo do descarte..."
+
                       : "Informações adicionais sobre a transação..."
                   }
                   className={
@@ -716,38 +1283,46 @@ export default function NovaTransacaoPage() {
                     "focus:border-azul-2"
                   }
                 />
+
               </div>
 
               {/* MENSAGEM DE ERRO */}
+
               {erro && (
+
                 <p
                   role="alert"
                   className="mt-6 rounded-md bg-red-100 px-4 py-3 text-sm font-semibold text-red-800"
                 >
                   {erro}
                 </p>
+
               )}
 
               {/* MENSAGEM DE CONFIRMAÇÃO */}
+
               {mensagem && (
+
                 <p
                   role="status"
                   className="mt-6 rounded-md bg-card px-4 py-3 text-sm font-semibold text-azul-1"
                 >
                   {mensagem}
                 </p>
+
               )}
+
             </div>
 
-            {/* ========================================
-                MS2 ESTOQUE
-                Botões inferiores padronizados da Bia
-                Mantida a navegação e a simulação
-                ======================================== */}
+            {/* ====================================
+                MS2 - ESTOQUE
+                Botões padronizados da Bia
+                ==================================== */}
+
             <div className="mt-auto flex justify-end gap-6 pt-12">
 
-              {/* CANCELAR:
-                  VOLTA PARA LISTA DE TRANSAÇÕES */}
+              {/* CANCELAR */}
+
               <ButtonLink
                 href="/admin/estoque/transacoes"
                 variante="voltar"
@@ -757,20 +1332,30 @@ export default function NovaTransacaoPage() {
                 Cancelar
               </ButtonLink>
 
-              {/* REGISTRAR:
-                  VALIDA E SIMULA O REGISTRO */}
+              {/* REGISTRAR TRANSAÇÃO */}
+
               <Button
                 type="submit"
                 variante="secundario"
                 tamanho="sm"
                 className="h-11 min-w-[210px] px-6 text-sm"
+                disabled={!dataReferencia}
               >
                 Registrar transação
               </Button>
+
             </div>
+
           </form>
+
         </div>
+
       </main>
+
     </div>
   );
 }
+
+// ======================================================
+// FIM - NOVA TRANSAÇÃO DO MS2 ESTOQUE
+// ======================================================

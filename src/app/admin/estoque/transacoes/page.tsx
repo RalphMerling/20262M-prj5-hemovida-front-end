@@ -1,765 +1,1085 @@
-
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
-import { Search } from "lucide-react";
+
+import {
+  useCallback,
+  useMemo,
+  useState,
+  useSyncExternalStore,
+} from "react";
+
+import type { FormEvent } from "react";
+
+// ======================================================
+// MS2 - ESTOQUE
+// Componentes compartilhados da Bia
+// ======================================================
 
 import { MENU_ESTOQUE } from "@/auth/menus";
+import { lerSessao, CARGO_POR_PERFIL } from "@/auth/sessao";
 import { Sidebar } from "@/components/layout/Sidebar";
-import { Button, ButtonLink } from "@/components/ui/Button";
+
+import {
+  Button,
+  ButtonLink,
+} from "@/components/ui/Button";
 
 // ======================================================
 // MS2 - ESTOQUE
-// Tipos das transações
+// Importação da base compartilhada de bolsas
 // ======================================================
 
-type TipoTransacao =
-  | "Entrada por doação"
-  | "Saída para Hospital"
-  | "Saída por descarte";
+import {
+  obterDataHoje,
+  converterDataParaUTC,
+  DISTRIBUICAO_ESTOQUE,
+} from "@/data/estoque/bolsas";
 
-type StatusTransacao =
-  | "Entregue"
-  | "Pendente"
-  | "Cancelada";
+// ======================================================
+// MS2 - ESTOQUE
+// Importação da base compartilhada de transações
+// ======================================================
 
-type Transacao = {
-  id: string;
+import {
+  obterTransacoes,
+  calcularResumoTransacoes,
+  agruparTransacoesPorData,
+  EVENTO_TRANSACOES_ALTERADAS,
+  type Transacao,
+} from "@/data/estoque/transacoes";
+
+// ======================================================
+// TIPOS DE DADOS
+// ======================================================
+
+type Filtros = {
+  periodo: string;
+  tipo: string;
+  status: string;
+};
+
+type DadosGrafico = {
   data: string;
-  tipo: TipoTransacao;
-  bolsa: string;
-  tipoSanguineo: string;
-  status: StatusTransacao;
+  quantidade: number;
 };
 
-type FiltroTipo = "Todas" | TipoTransacao;
+// ======================================================
+// CONFIGURAÇÃO INICIAL DO RELATÓRIO
+//
+// Apresenta todos os registros da base compartilhada.
+// ======================================================
 
-const usuarioEstoque = {
-  nome: "Usuário de teste",
-  cargo: "Estoque",
+const FILTROS_INICIAIS: Filtros = {
+  periodo: "Todos",
+  tipo: "Todos",
+  status: "Todos",
 };
 
-const tiposSanguineos = [
-  "O+",
-  "A+",
-  "B+",
-  "O-",
-  "AB+",
-  "A-",
-  "B-",
-  "AB-",
-];
-
-const ITENS_POR_PAGINA = 8;
+const MILISSEGUNDOS_POR_DIA =
+  24 * 60 * 60 * 1000;
 
 // ======================================================
-// MS2 - ESTOQUE
-// Dados simulados das transações
-// Mantidos 42 registros para demonstração.
+// IDENTIFICAÇÃO DO NAVEGADOR
 // ======================================================
 
-const transacoes: Transacao[] = Array.from(
-  { length: 42 },
-  (_, indice) => {
-    const numero = indice + 1;
+function inscreverNavegador() {
+  return () => {};
+}
 
-    const data = new Date(
-      Date.UTC(2026, 9, numero)
+function estaNoNavegador() {
+  return true;
+}
+
+function estaNoServidor() {
+  return false;
+}
+
+function obterSnapshotServidor() {
+  return "";
+}
+
+// ======================================================
+// MONITORAR ALTERAÇÕES NAS TRANSAÇÕES
+//
+// Atualiza os indicadores e gráficos quando houver
+// alterações simuladas na sessão do navegador.
+// ======================================================
+
+function inscreverTransacoes(
+  atualizar: () => void
+) {
+
+  window.addEventListener(
+    EVENTO_TRANSACOES_ALTERADAS,
+    atualizar
+  );
+
+  return () => {
+
+    window.removeEventListener(
+      EVENTO_TRANSACOES_ALTERADAS,
+      atualizar
     );
 
-    let tipo: TipoTransacao;
-
-    if (numero % 3 === 1) {
-      tipo = "Saída para Hospital";
-    } else if (numero % 3 === 2) {
-      tipo = "Entrada por doação";
-    } else {
-      tipo = "Saída por descarte";
-    }
-
-    let status: StatusTransacao = "Entregue";
-
-    if (numero % 9 === 0) {
-      status = "Cancelada";
-    } else if (numero % 4 === 0) {
-      status = "Pendente";
-    }
-
-    return {
-      id: `TR-${String(numero).padStart(3, "0")}`,
-      data: data.toISOString().slice(0, 10),
-      tipo,
-      bolsa: `BOL-${String(numero).padStart(3, "0")}`,
-      tipoSanguineo:
-        tiposSanguineos[indice % tiposSanguineos.length],
-      status,
-    };
-  }
-);
+  };
+}
 
 // ======================================================
-// MS2 - ESTOQUE
-// Formatação de datas
+// FORMATAR DATA PARA O GRÁFICO
 // ======================================================
 
 function formatarData(data: string): string {
-  const [ano, mes, dia] = data.split("-");
-  return `${dia}/${mes}/${ano}`;
-}
 
-function obterDataHoje(): string {
-  const agora = new Date();
+  const [, mes, dia] = data.split("-");
 
-  const ano = agora.getFullYear();
-  const mes = String(agora.getMonth() + 1).padStart(
-    2,
-    "0"
-  );
-  const dia = String(agora.getDate()).padStart(2, "0");
-
-  return `${ano}-${mes}-${dia}`;
+  return `${dia}/${mes}`;
 }
 
 // ======================================================
 // MS2 - ESTOQUE
-// NOVO: identificar mês atual
+// Gráfico de rosca
+//
+// Apresenta a distribuição das transações
+// entre entradas e saídas.
+//
+// Os valores são calculados a partir dos registros
+// resultantes dos filtros aplicados.
 // ======================================================
 
-function obterMesAtual(): string {
-  return obterDataHoje().slice(0, 7);
-}
+function GraficoRosca({
+  entradas,
+  saidas,
+}: {
+  entradas: number;
+  saidas: number;
+}) {
 
-function formatarMes(mes: string): string {
-  const [ano, numeroMes] = mes.split("-").map(Number);
+  const total = entradas + saidas;
 
-  const nomesMeses = [
-    "janeiro",
-    "fevereiro",
-    "março",
-    "abril",
-    "maio",
-    "junho",
-    "julho",
-    "agosto",
-    "setembro",
-    "outubro",
-    "novembro",
-    "dezembro",
+  const raio = 75;
+
+  const circunferencia =
+    2 * Math.PI * raio;
+
+  const percentualEntradas =
+    total > 0
+      ? entradas / total
+      : 0;
+
+  const percentualSaidas =
+    total > 0
+      ? saidas / total
+      : 0;
+
+  const comprimentoEntradas =
+    percentualEntradas *
+    circunferencia;
+
+  const comprimentoSaidas =
+    percentualSaidas *
+    circunferencia;
+
+  const legenda = [
+    {
+      nome: "Saídas",
+      valor: saidas,
+      cor: "#14528F",
+    },
+    {
+      nome: "Entradas",
+      valor: entradas,
+      cor: "#98D8E2",
+    },
   ];
 
-  return `${nomesMeses[numeroMes - 1]} de ${ano}`;
-}
-
-function dataValida(valor: string): boolean {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(valor)) {
-    return false;
-  }
-
-  const [ano, mes, dia] = valor.split("-").map(Number);
-
-  const data = new Date(Date.UTC(ano, mes - 1, dia));
-
   return (
-    data.getUTCFullYear() === ano &&
-    data.getUTCMonth() === mes - 1 &&
-    data.getUTCDate() === dia
+    <div className="flex flex-col items-center">
+
+      <svg
+        viewBox="0 0 220 220"
+        className="h-[230px] w-[230px]"
+        role="img"
+        aria-label={`Entradas: ${entradas}; Saídas: ${saidas}`}
+      >
+
+        {/* CÍRCULO DE FUNDO */}
+
+        <circle
+          cx="110"
+          cy="110"
+          r={raio}
+          fill="none"
+          stroke="#E5E7EB"
+          strokeWidth="38"
+        />
+
+        {/* ENTRADAS */}
+
+        {entradas > 0 && (
+
+          <circle
+            cx="110"
+            cy="110"
+            r={raio}
+            fill="none"
+            stroke="#98D8E2"
+            strokeWidth="38"
+            strokeDasharray={`${comprimentoEntradas} ${
+              circunferencia -
+              comprimentoEntradas
+            }`}
+            transform="rotate(-90 110 110)"
+          />
+
+        )}
+
+        {/* SAÍDAS */}
+
+        {saidas > 0 && (
+
+          <circle
+            cx="110"
+            cy="110"
+            r={raio}
+            fill="none"
+            stroke="#14528F"
+            strokeWidth="38"
+            strokeDasharray={`${comprimentoSaidas} ${
+              circunferencia -
+              comprimentoSaidas
+            }`}
+            strokeDashoffset={
+              -comprimentoEntradas
+            }
+            transform="rotate(-90 110 110)"
+          />
+
+        )}
+
+        {/* SETAS CENTRAIS */}
+
+        <g
+          fill="none"
+          stroke="#14528F"
+          strokeWidth="2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        >
+
+          <path d="M97 105 H122 L116 99" />
+          <path d="M122 105 L116 111" />
+
+          <path d="M123 118 H98 L104 112" />
+          <path d="M98 118 L104 124" />
+
+        </g>
+
+      </svg>
+
+      {/* LEGENDA */}
+
+      <div className="mt-3 w-full max-w-[240px] space-y-3">
+
+        {legenda.map((item) => (
+
+          <div
+            key={item.nome}
+            className="flex items-center gap-3 text-sm text-preto"
+          >
+
+            <span
+              className="h-4 w-4 rounded-full"
+              style={{
+                backgroundColor: item.cor,
+              }}
+            />
+
+            <span className="flex-1">
+              {item.nome}
+            </span>
+
+            <span className="font-medium">
+              {total > 0
+                ? Math.round(
+                    (item.valor / total) * 100
+                  )
+                : 0}
+              %
+            </span>
+
+          </div>
+
+        ))}
+
+      </div>
+
+    </div>
   );
 }
 
 // ======================================================
 // MS2 - ESTOQUE
-// Cor dos status
+// Gráfico de barras
+//
+// Agrupa as transações por data.
+//
+// A escala vertical é calculada automaticamente.
+// O gráfico permite rolagem horizontal quando
+// existirem muitas datas para exibição.
 // ======================================================
 
-function corStatus(status: StatusTransacao): string {
-  switch (status) {
-    case "Entregue":
-      return "bg-[#D0EEE8]";
+function GraficoBarras({
+  dados,
+}: {
+  dados: DadosGrafico[];
+}) {
 
-    case "Pendente":
-      return "bg-[#FFF0D4]";
+  const alturaMaxima = 240;
 
-    case "Cancelada":
-      return "bg-[#F9D4D8]";
-  }
-}
-
-// ======================================================
-// MS2 - ESTOQUE
-// Tela de Transações
-// ======================================================
-
-export default function TransacoesPage() {
-  const [busca, setBusca] = useState("");
-  const [paginaAtual, setPaginaAtual] = useState(1);
-
-  // Filtro por data específica.
-  const [dataSelecionada, setDataSelecionada] =
-    useState("");
-
-  // ====================================================
-  // MS2 - ESTOQUE
-  // NOVO: filtro por tipo de transação
-  // ====================================================
-
-  const [tipoSelecionado, setTipoSelecionado] =
-    useState<FiltroTipo>("Todas");
-
-  // ====================================================
-  // MS2 - ESTOQUE
-  // NOVO: filtro de mês recebido pelo Dashboard
-  // ====================================================
-
-  const [mesSelecionado, setMesSelecionado] =
-    useState("");
-
-  // ====================================================
-  // MS2 - ESTOQUE
-  // Ler parâmetros enviados pelo Dashboard
-  //
-  // ?data=hoje
-  //
-  // ?tipo=entrada-doacao&periodo=mes-atual
-  // ====================================================
-
-  useEffect(() => {
-    const parametros = new URLSearchParams(
-      window.location.search
-    );
-
-    const dataURL = parametros.get("data");
-    const tipoURL = parametros.get("tipo");
-    const periodoURL = parametros.get("periodo");
-
-    // FILTRO POR DATA
-    if (dataURL === "hoje") {
-      setDataSelecionada(obterDataHoje());
-    } else if (dataURL && dataValida(dataURL)) {
-      setDataSelecionada(dataURL);
-    } else {
-      setDataSelecionada("");
-    }
-
-    // FILTRO POR TIPO
-    if (tipoURL === "entrada-doacao") {
-      setTipoSelecionado("Entrada por doação");
-    } else if (tipoURL === "saida-descarte") {
-      setTipoSelecionado("Saída por descarte");
-    } else if (tipoURL === "saida-hospital") {
-      setTipoSelecionado("Saída para Hospital");
-    } else {
-      setTipoSelecionado("Todas");
-    }
-
-    // FILTRO POR MÊS
-    if (periodoURL === "mes-atual") {
-      setMesSelecionado(obterMesAtual());
-    } else {
-      setMesSelecionado("");
-    }
-
-    setPaginaAtual(1);
-  }, []);
-
-  // ====================================================
-  // MS2 - ESTOQUE
-  // Pesquisa combinada:
-  // texto + tipo + data + mês
-  // ====================================================
-
-  const transacoesFiltradas = useMemo(() => {
-    const termo = busca.trim().toLowerCase();
-
-    return transacoes.filter((transacao) => {
-      // FILTRO POR TIPO
-      const atendeTipo =
-        tipoSelecionado === "Todas" ||
-        transacao.tipo === tipoSelecionado;
-
-      if (!atendeTipo) {
-        return false;
-      }
-
-      // FILTRO POR DATA ESPECÍFICA
-      const atendeData =
-        !dataSelecionada ||
-        transacao.data === dataSelecionada;
-
-      if (!atendeData) {
-        return false;
-      }
-
-      // NOVO: FILTRO PELO MÊS
-      const atendeMes =
-        !mesSelecionado ||
-        transacao.data.slice(0, 7) === mesSelecionado;
-
-      if (!atendeMes) {
-        return false;
-      }
-
-      // FILTRO POR TEXTO
-      if (!termo) {
-        return true;
-      }
-
-      return (
-        transacao.id.toLowerCase().includes(termo) ||
-        transacao.tipo.toLowerCase().includes(termo) ||
-        transacao.bolsa.toLowerCase().includes(termo) ||
-        transacao.tipoSanguineo
-          .toLowerCase()
-          .includes(termo) ||
-        transacao.status.toLowerCase().includes(termo) ||
-        formatarData(transacao.data).includes(termo) ||
-        transacao.data.includes(termo)
-      );
-    });
-  }, [
-    busca,
-    dataSelecionada,
-    tipoSelecionado,
-    mesSelecionado,
-  ]);
-
-  // ====================================================
-  // MS2 - ESTOQUE
-  // Paginação
-  // ====================================================
-
-  const totalPaginas = Math.max(
-    1,
-    Math.ceil(
-      transacoesFiltradas.length / ITENS_POR_PAGINA
+  const maiorQuantidade = Math.max(
+    0,
+    ...dados.map(
+      (item) => item.quantidade
     )
   );
 
-  const inicio =
-    (paginaAtual - 1) * ITENS_POR_PAGINA;
+  // CALCULAR A ESCALA VERTICAL
 
-  const transacoesPagina = transacoesFiltradas.slice(
-    inicio,
-    inicio + ITENS_POR_PAGINA
+  const intervalo = Math.max(
+    1,
+    Math.ceil(
+      maiorQuantidade / 4
+    )
   );
 
-  function atualizarBusca(valor: string) {
-    setBusca(valor);
-    setPaginaAtual(1);
-  }
+  const limiteEixo =
+    intervalo * 4;
 
-  function atualizarTipo(valor: FiltroTipo) {
-    setTipoSelecionado(valor);
-    setPaginaAtual(1);
-  }
+  // DEFINIR LARGURA MÍNIMA
+  // Evita sobreposição das datas.
 
-  function atualizarData(valor: string) {
-    setDataSelecionada(valor);
+  const larguraMinima =
+    Math.max(
+      320,
+      dados.length * 52 + 44
+    );
 
-    // Uma data manual substitui o filtro de mês.
-    if (valor) {
-      setMesSelecionado("");
-    }
+  // NENHUM REGISTRO
 
-    setPaginaAtual(1);
-  }
+  if (dados.length === 0) {
+    return (
+      <div className="flex h-[270px] items-center justify-center">
 
-  // ====================================================
-  // MS2 - ESTOQUE
-  // NOVO: limpar os filtros recebidos do Dashboard
-  // ====================================================
+        <p className="text-sm text-gray-600">
+          Nenhuma transação encontrada para
+          os filtros selecionados.
+        </p>
 
-  function limparFiltros() {
-    setBusca("");
-    setDataSelecionada("");
-    setTipoSelecionado("Todas");
-    setMesSelecionado("");
-    setPaginaAtual(1);
-
-    // Remove os parâmetros da URL.
-    const url = new URL(window.location.href);
-
-    url.searchParams.delete("data");
-    url.searchParams.delete("tipo");
-    url.searchParams.delete("periodo");
-
-    window.history.replaceState(
-      null,
-      "",
-      url.pathname + url.search + url.hash
+      </div>
     );
   }
 
-  const existemFiltros =
-    Boolean(busca.trim()) ||
-    Boolean(dataSelecionada) ||
-    Boolean(mesSelecionado) ||
-    tipoSelecionado !== "Todas";
+  return (
+
+    <div className="w-full overflow-x-auto">
+
+      <div
+        style={{
+          minWidth: larguraMinima,
+        }}
+      >
+
+        <div className="flex gap-3">
+
+          {/* EIXO VERTICAL */}
+
+          <div
+            className="flex w-8 flex-col justify-between text-right text-sm text-gray-700"
+            style={{
+              height: alturaMaxima,
+            }}
+          >
+
+            {[4, 3, 2, 1, 0].map(
+              (indice) => (
+
+                <span key={indice}>
+                  {intervalo * indice}
+                </span>
+
+              )
+            )}
+
+          </div>
+
+          {/* ÁREA DO GRÁFICO */}
+
+          <div
+            className="relative min-w-0 flex-1 border-b border-l border-gray-300"
+            style={{
+              height: alturaMaxima,
+            }}
+          >
+
+            {/* LINHAS HORIZONTAIS */}
+
+            {[0, 25, 50, 75, 100].map(
+              (posicao) => (
+
+                <div
+                  key={posicao}
+                  className="absolute left-0 right-0 border-t border-gray-300"
+                  style={{
+                    top: `${posicao}%`,
+                  }}
+                />
+
+              )
+            )}
+
+            {/* BARRAS */}
+
+            <div className="absolute inset-0 flex items-end justify-around gap-3 px-3">
+
+              {dados.map((item) => {
+
+                const altura =
+                  (item.quantidade /
+                    limiteEixo) * 100;
+
+                return (
+
+                  <div
+                    key={item.data}
+                    className="flex h-full min-w-0 flex-1 items-end justify-center"
+                  >
+
+                    <div
+                      title={`${formatarData(
+                        item.data
+                      )}: ${item.quantidade} transações`}
+                      className="w-full max-w-[46px] bg-[#14528F]"
+                      style={{
+                        height: `${altura}%`,
+                      }}
+                    />
+
+                  </div>
+
+                );
+              })}
+
+            </div>
+
+          </div>
+
+        </div>
+
+        {/* DATAS */}
+
+        <div className="ml-11 mt-3 flex justify-around gap-3 px-3">
+
+          {dados.map((item) => (
+
+            <div
+              key={item.data}
+              className="min-w-0 flex-1 whitespace-nowrap text-center text-xs font-medium text-preto"
+            >
+              {formatarData(
+                item.data
+              )}
+            </div>
+
+          ))}
+
+        </div>
+
+      </div>
+
+    </div>
+
+  );
+}
+
+// ======================================================
+// MS2 - ESTOQUE
+// Relatório de transações
+//
+// Utiliza a mesma base compartilhada do Dashboard,
+// da Lista e dos Detalhes das transações.
+//
+// Preservados:
+// - Filtros de período, tipo sanguíneo e status
+// - Indicadores de total, entradas e saídas
+// - Gráfico de rosca
+// - Gráfico de barras
+// - Navegação entre abas
+// - Botão Voltar
+// ======================================================
+
+export default function RelatorioTransacoesPage() {
+
+  // ====================================================
+  // RECUPERAR USUÁRIO AUTENTICADO
+  // ====================================================
+
+  const noNavegador = useSyncExternalStore(
+    inscreverNavegador,
+    estaNoNavegador,
+    estaNoServidor
+  );
+
+  const sessao = noNavegador
+    ? lerSessao()
+    : null;
+
+  const usuarioEstoque = {
+    nome: sessao?.nome ?? "",
+    cargo: sessao
+      ? CARGO_POR_PERFIL[sessao.perfil]
+      : "",
+  };
+
+  // ====================================================
+  // DATA DE REFERÊNCIA
+  //
+  // Obtida no navegador.
+  // Evita utilizar a data do build estático.
+  // ====================================================
+
+  const dataReferencia = useSyncExternalStore(
+    inscreverNavegador,
+    obterDataHoje,
+    obterSnapshotServidor
+  );
+
+  // ====================================================
+  // OBTER TRANSAÇÕES DA BASE COMPARTILHADA
+  //
+  // Inclui as alterações simuladas armazenadas
+  // no sessionStorage.
+  // ====================================================
+
+  const obterSnapshotTransacoes = useCallback(
+    () => {
+
+      if (!dataReferencia) {
+        return "";
+      }
+
+      return JSON.stringify(
+        obterTransacoes(
+          dataReferencia
+        )
+      );
+
+    },
+    [dataReferencia]
+  );
+
+  const snapshotTransacoes = useSyncExternalStore(
+    inscreverTransacoes,
+    obterSnapshotTransacoes,
+    obterSnapshotServidor
+  );
+
+  const transacoes = useMemo<Transacao[]>(
+    () => {
+
+      if (!snapshotTransacoes) {
+        return [];
+      }
+
+      return JSON.parse(
+        snapshotTransacoes
+      ) as Transacao[];
+
+    },
+    [snapshotTransacoes]
+  );
+
+  // ====================================================
+  // CAMPOS DOS FILTROS
+  // ====================================================
+
+  const [periodo, setPeriodo] = useState(
+    FILTROS_INICIAIS.periodo
+  );
+
+  const [tipo, setTipo] = useState(
+    FILTROS_INICIAIS.tipo
+  );
+
+  const [status, setStatus] = useState(
+    FILTROS_INICIAIS.status
+  );
+
+  // FILTROS APLICADOS
+
+  const [filtros, setFiltros] =
+    useState<Filtros>(
+      FILTROS_INICIAIS
+    );
+
+  // ====================================================
+  // MS2 - ESTOQUE
+  // Filtrar as transações
+  //
+  // Período: data da transação.
+  // Tipo sanguíneo: bolsas vinculadas à transação.
+  // Status: comparação exata.
+  // ====================================================
+
+  const transacoesFiltradas = useMemo(() => {
+
+    if (!dataReferencia) {
+      return [];
+    }
+
+    const referencia =
+      converterDataParaUTC(
+        dataReferencia
+      );
+
+    return transacoes.filter(
+      (transacao) => {
+
+        const dataTransacao =
+          converterDataParaUTC(
+            transacao.data
+          );
+
+        const diferencaDias = Math.floor(
+          (referencia -
+            dataTransacao) /
+            MILISSEGUNDOS_POR_DIA
+        );
+
+        // FILTRO POR PERÍODO
+
+        const atendePeriodo =
+          filtros.periodo === "Todos" ||
+          (
+            diferencaDias >= 0 &&
+            diferencaDias <
+              Number(filtros.periodo)
+          );
+
+        // FILTRO POR TIPO SANGUÍNEO
+        //
+        // Verifica todas as bolsas associadas
+        // à transação.
+
+        const atendeTipo =
+          filtros.tipo === "Todos" ||
+          transacao.bolsas.some(
+            (bolsa) =>
+              bolsa.tipoSanguineo ===
+              filtros.tipo
+          );
+
+        // FILTRO POR STATUS
+
+        const atendeStatus =
+          filtros.status === "Todos" ||
+          transacao.status ===
+            filtros.status;
+
+        return (
+          atendePeriodo &&
+          atendeTipo &&
+          atendeStatus
+        );
+
+      }
+    );
+
+  }, [
+    transacoes,
+    filtros,
+    dataReferencia,
+  ]);
+
+  // ====================================================
+  // CALCULAR RESUMO DAS TRANSAÇÕES
+  //
+  // Todos os indicadores são calculados a partir
+  // das transações resultantes dos filtros.
+  // ====================================================
+
+  const resumoTransacoes = useMemo(
+    () =>
+      calcularResumoTransacoes(
+        transacoesFiltradas
+      ),
+    [transacoesFiltradas]
+  );
+
+  // ====================================================
+  // AGRUPAR TRANSAÇÕES POR DATA
+  //
+  // Utiliza os registros da base compartilhada.
+  // Não existem mais datas ou quantidades fixas.
+  // ====================================================
+
+  const dadosGrafico = useMemo(
+    () =>
+      agruparTransacoesPorData(
+        transacoesFiltradas
+      ),
+    [transacoesFiltradas]
+  );
+
+  // ====================================================
+  // INDICADORES DO RELATÓRIO
+  // ====================================================
+
+  const indicadores = [
+    {
+      titulo: "Total de transações",
+      valor: resumoTransacoes.total,
+    },
+    {
+      titulo: "Entradas",
+      valor: resumoTransacoes.entradas,
+    },
+    {
+      titulo: "Saídas",
+      valor: resumoTransacoes.saidas,
+    },
+  ];
+
+  // ====================================================
+  // GERAR RELATÓRIO
+  // ====================================================
+
+  function gerarRelatorio(
+    evento: FormEvent<HTMLFormElement>
+  ) {
+
+    evento.preventDefault();
+
+    setFiltros({
+      periodo,
+      tipo,
+      status,
+    });
+  }
 
   return (
     <div className="flex min-h-screen bg-cinza-azulado">
-      {/* SIDEBAR COMPARTILHADO */}
+
+      {/* ========================================
+          MS2 - ESTOQUE
+          Sidebar compartilhada criada pela Bia
+          ======================================== */}
+
       <Sidebar
         itens={MENU_ESTOQUE}
         usuario={usuarioEstoque}
       />
 
+      {/* CONTEÚDO PRINCIPAL */}
+
       <main className="min-w-0 flex-1 px-10 py-12">
-        {/* PESQUISA */}
-        <form
-          role="search"
-          onSubmit={(evento) => evento.preventDefault()}
-          className="mb-10 flex overflow-hidden rounded-md border border-gray-300 bg-card"
-        >
-          <input
-            type="search"
-            placeholder="Buscar transação"
-            aria-label="Buscar transação"
-            value={busca}
-            onChange={(evento) =>
-              atualizarBusca(evento.target.value)
-            }
-            className="w-full px-4 py-3 text-preto outline-none placeholder:text-preto/50"
-          />
 
-          <Button
-            type="submit"
-            variante="suave"
-            tamanho="sm"
-            aria-label="Pesquisar transações"
-            className="rounded-none border-l border-gray-300 px-5"
+        {/* TÍTULO */}
+
+        <h1 className="mb-7 text-2xl font-bold text-azul-1">
+          Relatórios
+        </h1>
+
+        {/* ==========================================
+            ABAS DE NAVEGAÇÃO
+            ========================================== */}
+
+        <div className="mb-12 flex gap-6">
+
+          {/* ABA ESTOQUE */}
+
+          <Link
+            href="/admin/estoque/relatorios"
+            className="pb-2 text-lg font-semibold text-[#71819B] hover:text-azul-1"
           >
-            <Search size={22} aria-hidden="true" />
-          </Button>
-        </form>
+            Estoque
+          </Link>
 
-        {/* TÍTULO E BOTÕES */}
-        <div className="mb-10 flex items-center justify-between gap-5">
-          <h1 className="text-2xl font-bold text-azul-1">
+          {/* ABA TRANSAÇÕES ATIVA */}
+
+          <span className="border-b-[3px] border-azul-1 pb-2 text-lg font-bold text-azul-1">
             Transações
-          </h1>
+          </span>
 
-          <div className="flex items-center gap-4">
-            <ButtonLink
-              href="/admin/estoque/transacoes/nova"
-              variante="secundario"
-              tamanho="sm"
-              className="h-11 px-5 text-sm"
-            >
-              + Nova transação
-            </ButtonLink>
-
-            <ButtonLink
-              href="/admin/estoque/solicitacoes"
-              variante="suave"
-              tamanho="sm"
-              className="h-11 px-6 text-sm"
-            >
-              Solicitações
-            </ButtonLink>
-          </div>
         </div>
 
         {/* ==========================================
             MS2 - ESTOQUE
-            NOVO: FILTROS DA CONSULTA
+            Filtros do relatório
             ========================================== */}
-        <div className="mb-8 flex flex-wrap items-end gap-4">
-          {/* TIPO DE TRANSAÇÃO */}
-          <div className="flex flex-col gap-2">
+
+        <form
+          onSubmit={gerarRelatorio}
+          className="mb-16 grid grid-cols-[1fr_1fr_1fr_auto] items-end gap-6"
+        >
+
+          {/* PERÍODO */}
+
+          <div>
+
             <label
-              htmlFor="filtro-tipo-transacao"
-              className="text-sm font-semibold text-azul-1"
+              htmlFor="periodo"
+              className="mb-3 block text-lg font-semibold text-azul-1"
             >
-              Tipo de transação
+              Período
             </label>
 
             <select
-              id="filtro-tipo-transacao"
-              value={tipoSelecionado}
+              id="periodo"
+              value={periodo}
               onChange={(evento) =>
-                atualizarTipo(
-                  evento.target.value as FiltroTipo
+                setPeriodo(
+                  evento.target.value
                 )
               }
-              className="h-11 min-w-52 rounded-md border border-gray-300 bg-card px-3 text-sm text-preto"
+              className="w-full rounded-md border border-gray-300 bg-card px-3 py-3 text-sm text-preto"
             >
-              <option value="Todas">
-                Todas
+
+              <option value="7">
+                Últimos 7 dias
               </option>
 
-              <option value="Entrada por doação">
-                Entrada por doação
+              <option value="30">
+                Últimos 30 dias
               </option>
 
-              <option value="Saída por descarte">
-                Saída por descarte
+              <option value="90">
+                Últimos 90 dias
               </option>
 
-              <option value="Saída para Hospital">
-                Saída para Hospital
+              <option value="Todos">
+                Todo o período
               </option>
+
             </select>
+
           </div>
 
-          {/* DATA ESPECÍFICA */}
-          <div className="flex flex-col gap-2">
+          {/* TIPO SANGUÍNEO */}
+
+          <div>
+
             <label
-              htmlFor="filtro-data-transacoes"
-              className="text-sm font-semibold text-azul-1"
+              htmlFor="tipoSanguineo"
+              className="mb-3 block text-lg font-semibold text-azul-1"
             >
-              Data da transação
+              Tipo sanguíneo
             </label>
 
-            <input
-              id="filtro-data-transacoes"
-              type="date"
-              value={dataSelecionada}
+            <select
+              id="tipoSanguineo"
+              value={tipo}
               onChange={(evento) =>
-                atualizarData(evento.target.value)
+                setTipo(
+                  evento.target.value
+                )
               }
-              className="h-11 rounded-md border border-gray-300 bg-card px-4 text-sm text-preto"
-            />
+              className="w-full rounded-md border border-gray-300 bg-card px-3 py-3 text-sm text-preto"
+            >
+
+              <option value="Todos">
+                Todos
+              </option>
+
+              {DISTRIBUICAO_ESTOQUE.map(
+                (item) => (
+
+                  <option
+                    key={item.tipo}
+                    value={item.tipo}
+                  >
+                    {item.tipo}
+                  </option>
+
+                )
+              )}
+
+            </select>
+
           </div>
 
-          {/* NOVO: MÊS ATUAL */}
-          {mesSelecionado && (
-            <div className="flex flex-col gap-2">
-              <span className="text-sm font-semibold text-azul-1">
-                Período selecionado
-              </span>
+          {/* STATUS */}
 
-              <div className="flex h-11 items-center rounded-md border border-[#E8D09E] bg-[#FFF0D4] px-4 text-sm font-medium text-azul-1">
-                {formatarMes(mesSelecionado)}
-              </div>
-            </div>
-          )}
+          <div>
 
-          {/* LIMPAR FILTROS */}
-          {existemFiltros && (
-            <Button
-              type="button"
-              variante="voltar"
-              tamanho="sm"
-              className="h-11 px-5 text-sm"
-              onClick={limparFiltros}
+            <label
+              htmlFor="status"
+              className="mb-3 block text-lg font-semibold text-azul-1"
             >
-              Limpar filtros
-            </Button>
-          )}
-        </div>
+              Status
+            </label>
+
+            <select
+              id="status"
+              value={status}
+              onChange={(evento) =>
+                setStatus(
+                  evento.target.value
+                )
+              }
+              className="w-full rounded-md border border-gray-300 bg-card px-3 py-3 text-sm text-preto"
+            >
+
+              <option value="Todos">
+                Todos
+              </option>
+
+              <option value="Entregue">
+                Entregue
+              </option>
+
+              <option value="Pendente">
+                Pendente
+              </option>
+
+              <option value="Cancelada">
+                Cancelada
+              </option>
+
+            </select>
+
+          </div>
+
+          {/* ========================================
+              MS2 - ESTOQUE
+              Botão compartilhado da Bia
+              ======================================== */}
+
+          <Button
+            type="submit"
+            variante="secundario"
+            tamanho="sm"
+            className="h-[46px] px-5 text-sm"
+          >
+            Gerar relatório
+          </Button>
+
+        </form>
 
         {/* ==========================================
             MS2 - ESTOQUE
-            NOVO: RESUMO DOS RESULTADOS
+            Indicadores calculados automaticamente
             ========================================== */}
-        {existemFiltros && (
-          <p
-            className="mb-6 text-sm font-medium text-azul-1"
-            role="status"
-          >
-            {transacoesFiltradas.length} transação(ões)
-            encontrada(s)
-            {tipoSelecionado !== "Todas"
-              ? ` — ${tipoSelecionado}`
-              : ""}
-            {mesSelecionado
-              ? ` — ${formatarMes(mesSelecionado)}`
-              : ""}
-            {dataSelecionada
-              ? ` — ${formatarData(dataSelecionada)}`
-              : ""}
-          </p>
-        )}
 
-        {/* TABELA DE TRANSAÇÕES */}
-        <div className="overflow-x-auto bg-card">
-          <table className="w-full border-collapse text-center text-sm">
-            <thead className="bg-[#D1E1F1] text-azul-1">
-              <tr>
-                <th className="px-3 py-3">
-                  ID da Transação
-                </th>
-                <th className="px-3 py-3">
-                  Data
-                </th>
-                <th className="px-3 py-3">
-                  Tipo de Transação
-                </th>
-                <th className="px-3 py-3">
-                  ID da Bolsa
-                </th>
-                <th className="px-3 py-3">
-                  Tipo Sanguíneo
-                </th>
-                <th className="px-3 py-3">
-                  Status
-                </th>
-                <th className="px-3 py-3">
-                  Detalhes
-                </th>
-              </tr>
-            </thead>
+        <section className="mb-10 grid grid-cols-3 gap-5">
 
-            <tbody>
-              {transacoesPagina.map((transacao) => (
-                <tr
-                  key={transacao.id}
-                  className="h-[66px] border-b border-gray-100 text-preto hover:bg-gray-50"
-                >
-                  <td className="px-3 font-semibold">
-                    {transacao.id}
-                  </td>
+          {indicadores.map((indicador) => (
 
-                  <td className="px-3">
-                    {formatarData(transacao.data)}
-                  </td>
-
-                  <td className="px-3 font-medium">
-                    {transacao.tipo}
-                  </td>
-
-                  <td className="px-3 font-medium">
-                    {transacao.bolsa}
-                  </td>
-
-                  <td className="px-3 font-semibold">
-                    {transacao.tipoSanguineo}
-                  </td>
-
-                  <td className="px-3">
-                    <span
-                      className={`inline-block min-w-28 rounded-full px-3 py-2 font-medium text-azul-1 ${corStatus(
-                        transacao.status
-                      )}`}
-                    >
-                      {transacao.status}
-                    </span>
-                  </td>
-
-                  <td className="px-3">
-                    <Link
-                      href={`/admin/estoque/transacoes/detalhe?id=${transacao.id}`}
-                      aria-label={`Detalhes da transação ${transacao.id}`}
-                      title={`Consultar ${transacao.id}`}
-                      className="inline-flex rounded p-2 text-azul-1 hover:bg-azul-3/30"
-                    >
-                      <Search
-                        size={23}
-                        aria-hidden="true"
-                      />
-                    </Link>
-                  </td>
-                </tr>
-              ))}
-
-              {transacoesPagina.length === 0 && (
-                <tr>
-                  <td
-                    colSpan={7}
-                    className="px-4 py-12 text-gray-600"
-                  >
-                    Nenhuma transação encontrada para
-                    os filtros selecionados.
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
-
-        {/* PAGINAÇÃO */}
-        <div className="mt-12 flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            {/* ANTERIOR */}
-            <Button
-              type="button"
-              variante="suave"
-              tamanho="sm"
-              onClick={() =>
-                setPaginaAtual((pagina) =>
-                  Math.max(1, pagina - 1)
-                )
-              }
-              disabled={paginaAtual === 1}
-              aria-label="Página anterior"
-              className="min-w-8 !px-2 !py-1 text-base"
+            <div
+              key={indicador.titulo}
+              className="flex min-h-[100px] flex-col justify-between bg-card p-5"
             >
-              ‹
-            </Button>
 
-            {/* NÚMEROS DAS PÁGINAS */}
-            {Array.from(
-              { length: totalPaginas },
-              (_, indice) => indice + 1
-            ).map((pagina) => (
-              <Button
-                key={pagina}
-                type="button"
-                variante={
-                  paginaAtual === pagina
-                    ? "secundario"
-                    : "suave"
-                }
-                tamanho="sm"
-                onClick={() => setPaginaAtual(pagina)}
-                aria-label={`Página ${pagina}`}
-                aria-current={
-                  paginaAtual === pagina
-                    ? "page"
-                    : undefined
-                }
-                className="min-w-8 !px-2 !py-1"
-              >
-                {pagina}
-              </Button>
-            ))}
+              <h2 className="text-sm font-medium text-gray-800">
+                {indicador.titulo}
+              </h2>
 
-            {/* PRÓXIMA */}
-            <Button
-              type="button"
-              variante="suave"
-              tamanho="sm"
-              onClick={() =>
-                setPaginaAtual((pagina) =>
-                  Math.min(totalPaginas, pagina + 1)
-                )
+              <p className="text-4xl font-bold text-azul-2">
+                {snapshotTransacoes
+                  ? indicador.valor
+                  : "—"}
+              </p>
+
+            </div>
+
+          ))}
+
+        </section>
+
+        {/* ==========================================
+            MS2 - ESTOQUE
+            Informação sobre os indicadores
+            ========================================== */}
+
+        <p className="mb-6 text-sm text-gray-600">
+
+          {filtros.status === "Todos"
+            ? "Os indicadores consideram todas as transações, incluindo entregues, pendentes e canceladas."
+            : `Os indicadores consideram somente transações com status ${filtros.status}.`}
+
+        </p>
+
+        {/* ==========================================
+            MS2 - ESTOQUE
+            Gráficos do relatório
+            ========================================== */}
+
+        <section className="grid grid-cols-[1fr_2fr] gap-4">
+
+          {/* GRÁFICO DE ROSCA */}
+
+          <div className="rounded-lg bg-card px-5 py-7 shadow-sm">
+
+            <h2 className="mb-6 text-center text-sm font-semibold text-preto">
+              Tipos de transação
+            </h2>
+
+            <GraficoRosca
+              entradas={
+                resumoTransacoes.entradas
               }
-              disabled={paginaAtual === totalPaginas}
-              aria-label="Próxima página"
-              className="min-w-8 !px-2 !py-1 text-base"
-            >
-              ›
-            </Button>
+              saidas={
+                resumoTransacoes.saidas
+              }
+            />
+
           </div>
 
-          {/* CONTADOR */}
-          <p className="text-sm font-semibold text-preto">
-            {transacoesFiltradas.length === 0
-              ? 0
-              : inicio + 1}
-            {" - "}
-            {Math.min(
-              inicio + ITENS_POR_PAGINA,
-              transacoesFiltradas.length
-            )}
-            {" de "}
-            {transacoesFiltradas.length} transações
-          </p>
-        </div>
+          {/* GRÁFICO DE BARRAS */}
 
-        {/* BOTÃO VOLTAR */}
-        <div className="mt-14 flex justify-end">
+          <div className="min-w-0 bg-card px-7 py-7">
+
+            <h2 className="mb-6 text-sm font-semibold text-preto">
+              Transações por período
+            </h2>
+
+            <div className="mt-10">
+
+              <GraficoBarras
+                dados={dadosGrafico}
+              />
+
+            </div>
+
+          </div>
+
+        </section>
+
+        {/* ========================================
+            MS2 - ESTOQUE
+            Botão Voltar padronizado da Bia
+            Destino: Lista de Transações
+            ======================================== */}
+
+        <div className="mt-10 flex justify-end">
+
           <ButtonLink
-            href="/admin/estoque"
+            href="/admin/estoque/transacoes"
             variante="voltar"
             tamanho="md"
             className="min-w-32"
           >
             Voltar
           </ButtonLink>
+
         </div>
+
       </main>
+
     </div>
   );
 }
+
+// ======================================================
+// FIM - RELATÓRIO DE TRANSAÇÕES DO MS2
+// ======================================================
