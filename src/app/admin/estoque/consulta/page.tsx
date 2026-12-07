@@ -19,7 +19,7 @@ import {
 
 // ======================================================
 // MS2 - ESTOQUE
-// Componentes compartilhados da Bia
+// COMPONENTES COMPARTILHADOS
 // ======================================================
 
 import { MENU_ESTOQUE } from "@/auth/menus";
@@ -37,17 +37,13 @@ import {
 } from "@/components/ui/Button";
 
 // ======================================================
-// Configuração compartilhada da API
+// CONFIGURAÇÃO E SERVICES DA API
 // ======================================================
 
 import {
   USAR_MOCK,
   ErroDeApi,
 } from "@/services/api";
-
-// ======================================================
-// Serviços de comunicação com a API real
-// ======================================================
 
 import {
   consultarEstoqueApi,
@@ -57,7 +53,7 @@ import {
 } from "@/services/estoqueService";
 
 // ======================================================
-// Base compartilhada de bolsas simuladas
+// BASE COMPARTILHADA DE BOLSAS
 // ======================================================
 
 import {
@@ -71,7 +67,7 @@ import {
 } from "@/data/estoque/bolsas";
 
 // ======================================================
-// Base compartilhada de transações simuladas
+// BASE COMPARTILHADA DE TRANSAÇÕES
 // ======================================================
 
 import {
@@ -80,8 +76,35 @@ import {
 } from "@/data/estoque/transacoes";
 
 // ======================================================
-// CONFIGURAÇÃO DA PAGINAÇÃO
+// BASE COMPLEMENTAR DO MS2
 // ======================================================
+
+import {
+  USAR_DADOS_DEMONSTRACAO_MS2,
+  obterBolsasDemonstracao,
+} from "@/data/estoque/demonstracao";
+
+// ======================================================
+// CONFIGURAÇÃO INTERNA
+//
+// Mantém a configuração global da API.
+//
+// Os identificadores de cada conjunto de dados
+// permanecem separados.
+//
+// Nenhum registro complementar é enviado à API.
+//
+// O funcionamento dos demais microsserviços
+// permanece inalterado.
+// ======================================================
+
+const USAR_DEMONSTRACAO =
+  !USAR_MOCK &&
+  USAR_DADOS_DEMONSTRACAO_MS2;
+
+const POSSUI_BASE_COMPLEMENTAR =
+  USAR_MOCK ||
+  USAR_DEMONSTRACAO;
 
 const ITENS_POR_PAGINA = 8;
 
@@ -102,13 +125,13 @@ type EstadoConsultaApi =
       mensagem: string;
     };
 
-// ======================================================
-// FORMATO UTILIZADO NA TABELA
-//
-// Não substitui o contrato original da API.
-// ======================================================
+type OrigemRegistro =
+  | "mock"
+  | "demonstracao"
+  | "api";
 
 type LinhaEstoque = {
+  origem: OrigemRegistro;
   idRegistro: string;
   idBolsa: string;
   tipoSanguineo: string;
@@ -122,6 +145,9 @@ type LinhaEstoque = {
 
 // ======================================================
 // IDENTIFICAÇÃO DO NAVEGADOR
+//
+// Evita acessar o sessionStorage durante a
+// exportação estática das páginas do Next.js.
 // ======================================================
 
 function inscreverNavegador() {
@@ -141,13 +167,12 @@ function obterSnapshotServidor() {
 }
 
 // ======================================================
-// MS2 - ESTOQUE
-// MONITORAR ALTERAÇÕES NAS TRANSAÇÕES SIMULADAS
-//
-// Utilizado exclusivamente no modo mock.
+// MONITORAR ALTERAÇÕES DO MOCK LOCAL
 // ======================================================
 
-function inscreverTransacoes(atualizar: () => void) {
+function inscreverTransacoes(
+  atualizar: () => void
+) {
   if (!USAR_MOCK) {
     return () => {};
   }
@@ -167,6 +192,8 @@ function inscreverTransacoes(atualizar: () => void) {
 
 // ======================================================
 // ÍCONE DE PESQUISA
+//
+// Preserva o ícone original da interface.
 // ======================================================
 
 function Lupa({
@@ -186,14 +213,23 @@ function Lupa({
       strokeLinejoin="round"
       aria-hidden="true"
     >
-      <circle cx="11" cy="11" r="7" />
+
+      <circle
+        cx="11"
+        cy="11"
+        r="7"
+      />
+
       <path d="m16 16 5 5" />
+
     </svg>
   );
 }
 
 // ======================================================
 // CORES DOS STATUS
+//
+// Preserva o Design System do projeto.
 // ======================================================
 
 function corStatus(
@@ -220,30 +256,47 @@ function corStatus(
 // ======================================================
 // FORMATAR DATA RECEBIDA DA API
 //
-// Converte a data retornada pelo servidor
-// para o horário do Rio de Janeiro.
+// Utiliza o fuso horário de São Paulo.
 // ======================================================
 
-function formatarDataApi(valor: string): string {
-  const data = new Date(valor);
+function formatarDataApi(
+  valor: string
+): string {
+  const data =
+    new Date(valor);
 
-  if (!Number.isFinite(data.getTime())) {
+  if (
+    !Number.isFinite(
+      data.getTime()
+    )
+  ) {
     return "Não informado";
   }
 
-  return new Intl.DateTimeFormat("pt-BR", {
-    day: "2-digit",
-    month: "2-digit",
-    year: "numeric",
-    timeZone: "America/Sao_Paulo",
-  }).format(data);
+  return new Intl.DateTimeFormat(
+    "pt-BR",
+    {
+      day: "2-digit",
+
+      month: "2-digit",
+
+      year: "numeric",
+
+      timeZone: "America/Sao_Paulo",
+    }
+  ).format(data);
 }
 
 // ======================================================
 // NORMALIZAR TEXTO PARA PESQUISA
+//
+// Permite pesquisa independentemente de
+// letras maiúsculas e acentuação.
 // ======================================================
 
-function normalizarPesquisa(valor: string): string {
+function normalizarPesquisa(
+  valor: string
+): string {
   return valor
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
@@ -252,54 +305,86 @@ function normalizarPesquisa(valor: string): string {
 }
 
 // ======================================================
-// CONVERTER BOLSA SIMULADA EM LINHA DA TABELA
+// CONVERTER BOLSA LOCAL EM LINHA DA TABELA
 //
-// No modo mock, utiliza o código simulado da bolsa
-// para acessar a página de detalhes.
+// Preserva os dados da base compartilhada.
+//
+// O parâmetro interno da URL permite que a página
+// de detalhes utilize a fonte correta.
+//
+// Nenhuma operação real é autorizada por esse
+// parâmetro.
 // ======================================================
 
-function converterBolsaMock(
-  bolsa: Bolsa
+function converterBolsaLocal(
+  bolsa: Bolsa,
+  origem: "mock" | "demonstracao"
 ): LinhaEstoque {
-  return {
-    idRegistro: bolsa.id,
-
-    idBolsa: bolsa.id,
-
-    tipoSanguineo: bolsa.tipo,
-
-    entrada: formatarData(bolsa.entrada),
-
-    validade: formatarData(bolsa.validade),
-
-    status: bolsa.status,
-
-    volume: String(bolsa.volume),
-
-    cor: corStatus(bolsa.status),
-
-    href: `/admin/estoque/consulta/detalhe?id=${encodeURIComponent(
+  const idCodificado =
+    encodeURIComponent(
       bolsa.id
-    )}`,
+    );
+
+  const href =
+    origem === "demonstracao"
+
+      ? `/admin/estoque/consulta/detalhe?id=${idCodificado}&origem=demonstracao`
+
+      : `/admin/estoque/consulta/detalhe?id=${idCodificado}`;
+
+  return {
+    origem,
+
+    idRegistro:
+      bolsa.id,
+
+    idBolsa:
+      bolsa.id,
+
+    tipoSanguineo:
+      bolsa.tipo,
+
+    entrada:
+      formatarData(
+        bolsa.entrada
+      ),
+
+    validade:
+      formatarData(
+        bolsa.validade
+      ),
+
+    status:
+      bolsa.status,
+
+    volume:
+      String(
+        bolsa.volume
+      ),
+
+    cor:
+      corStatus(
+        bolsa.status
+      ),
+
+    href,
   };
 }
 
 // ======================================================
-// CONVERTER REGISTRO REAL EM LINHA DA TABELA
+// CONVERTER REGISTRO DA API
 //
 // estoque_id:
-// Identificador do registro do estoque.
+// Identificador utilizado nas operações do MS2.
 //
 // bolsa_id:
 // Identificador da bolsa.
 //
-// O link de detalhes utiliza estoque_id.
+// Informações clínicas não fornecidas pela API
+// permanecem sem preenchimento.
 //
-// Informações que ainda não estão disponíveis
-// são apresentadas como Não informado.
-//
-// Nenhuma informação simulada substitui os dados
-// retornados pelo servidor.
+// Não são atribuídos dados fictícios aos registros
+// efetivamente cadastrados no banco.
 // ======================================================
 
 function converterEstoqueApi(
@@ -308,44 +393,172 @@ function converterEstoqueApi(
   const status =
     registro.estoque_status ===
     STATUS_ESTOQUE.DISPONIVEL
+
       ? "Disponível"
+
       : "Indisponível";
 
   return {
-    idRegistro: String(registro.estoque_id),
+    origem:
+      "api",
 
-    idBolsa: String(registro.bolsa_id),
+    idRegistro:
+      String(
+        registro.estoque_id
+      ),
 
-    tipoSanguineo: "Não informado",
+    idBolsa:
+      String(
+        registro.bolsa_id
+      ),
 
-    entrada: formatarDataApi(
-      registro.estoque_data_entrada
-    ),
+    tipoSanguineo:
+      "Não informado",
 
-    validade: "Não informada",
+    entrada:
+      formatarDataApi(
+        registro.estoque_data_entrada
+      ),
+
+    validade:
+      "Não informada",
 
     status,
 
-    volume: "Não informado",
+    volume:
+      "Não informado",
 
-    cor: corStatus(status),
+    cor:
+      corStatus(
+        status
+      ),
 
-    href: `/admin/estoque/consulta/detalhe?id=${encodeURIComponent(
-      String(registro.estoque_id)
-    )}`,
+    href:
+      `/admin/estoque/consulta/detalhe?id=${encodeURIComponent(
+        String(
+          registro.estoque_id
+        )
+      )}`,
   };
 }
 
 // ======================================================
-// PESQUISAR REGISTROS REAIS
+// PESQUISAR BOLSAS LOCAIS
 //
-// Pesquisa por:
-// - ID da bolsa.
-// - ID do estoque.
-// - Data de entrada.
+// Permite pesquisar por:
+//
+// - ID da bolsa;
+// - Tipo sanguíneo;
+// - Data de entrada;
+// - Data de validade;
 // - Status.
 //
-// IDs e status utilizam comparação exata.
+// Mantém a pesquisa exata para tipos sanguíneos
+// e status conhecidos.
+// ======================================================
+
+function pesquisarBolsasLocais(
+  bolsas: readonly Bolsa[],
+  busca: string
+): Bolsa[] {
+  const termo =
+    normalizarPesquisa(
+      busca
+    );
+
+  if (!termo) {
+    return [...bolsas];
+  }
+
+  // ====================================================
+  // PESQUISA EXATA POR TIPO SANGUÍNEO
+  // ====================================================
+
+  if (
+    /^(ab|a|b|o)[+-]$/.test(
+      termo
+    )
+  ) {
+    return bolsas.filter(
+      (bolsa) =>
+        normalizarPesquisa(
+          bolsa.tipo
+        ) === termo
+    );
+  }
+
+  // ====================================================
+  // PESQUISA EXATA POR STATUS
+  // ====================================================
+
+  const statusConhecidos = [
+    "disponivel",
+    "a vencer",
+    "em uso",
+    "vencida",
+    "indisponivel",
+  ];
+
+  if (
+    statusConhecidos.includes(
+      termo
+    )
+  ) {
+    return bolsas.filter(
+      (bolsa) =>
+        normalizarPesquisa(
+          bolsa.status
+        ) === termo
+    );
+  }
+
+  // ====================================================
+  // PESQUISA ORIGINAL DA BASE COMPARTILHADA
+  // ====================================================
+
+  const encontrados =
+    new Set(
+      pesquisarBolsas(
+        bolsas,
+
+        busca
+      ).map(
+        (bolsa) =>
+          bolsa.id
+      )
+    );
+
+  // ====================================================
+  // PESQUISA COMPLEMENTAR PELA DATA DE ENTRADA
+  // ====================================================
+
+  return bolsas.filter(
+    (bolsa) =>
+      encontrados.has(
+        bolsa.id
+      ) ||
+
+      bolsa.entrada.includes(
+        termo
+      ) ||
+
+      formatarData(
+        bolsa.entrada
+      ).includes(
+        termo
+      )
+  );
+}
+
+// ======================================================
+// PESQUISAR REGISTROS DA API
+//
+// Permite pesquisar por:
+//
+// - ID da bolsa;
+// - ID do estoque;
+// - Data de entrada;
+// - Status.
 //
 // Evita confundir Disponível com Indisponível.
 // ======================================================
@@ -354,81 +567,145 @@ function pesquisarEstoqueApi(
   registros: readonly EstoqueApi[],
   busca: string
 ): EstoqueApi[] {
-  const termo = normalizarPesquisa(busca);
+  const termo =
+    normalizarPesquisa(
+      busca
+    );
 
   if (!termo) {
     return [...registros];
   }
 
   const pesquisaNumerica =
-    /^\d+$/.test(termo);
+    /^\d+$/.test(
+      termo
+    );
 
-  return registros.filter((registro) => {
-    const status =
-      registro.estoque_status ===
-      STATUS_ESTOQUE.DISPONIVEL
-        ? "disponivel"
-        : "indisponivel";
+  return registros.filter(
+    (registro) => {
+      const status =
+        registro.estoque_status ===
+        STATUS_ESTOQUE.DISPONIVEL
 
-    // PESQUISA POR IDENTIFICADOR
+          ? "disponivel"
 
-    if (pesquisaNumerica) {
+          : "indisponivel";
+
+      // ================================================
+      // IDENTIFICADORES
+      // ================================================
+
+      if (pesquisaNumerica) {
+        return (
+          String(
+            registro.bolsa_id
+          ) === termo ||
+
+          String(
+            registro.estoque_id
+          ) === termo
+        );
+      }
+
+      // ================================================
+      // STATUS EXATO
+      // ================================================
+
+      if (
+        termo === "disponivel" ||
+
+        termo === "indisponivel"
+      ) {
+        return status === termo;
+      }
+
+      // ================================================
+      // DATA DE ENTRADA E STATUS
+      // ================================================
+
       return (
-        String(registro.bolsa_id) === termo ||
-        String(registro.estoque_id) === termo
+        normalizarPesquisa(
+          formatarDataApi(
+            registro.estoque_data_entrada
+          )
+        ).includes(
+          termo
+        ) ||
+
+        normalizarPesquisa(
+          registro.estoque_data_entrada
+        ).includes(
+          termo
+        ) ||
+
+        status.includes(
+          termo
+        )
       );
     }
-
-    // PESQUISA EXATA POR STATUS
-
-    if (
-      termo === "disponivel" ||
-      termo === "indisponivel"
-    ) {
-      return status === termo;
-    }
-
-    // PESQUISA POR DATA OU STATUS
-
-    return (
-      normalizarPesquisa(
-        formatarDataApi(
-          registro.estoque_data_entrada
-        )
-      ).includes(termo) ||
-
-      normalizarPesquisa(
-        registro.estoque_data_entrada
-      ).includes(termo) ||
-
-      status.includes(termo)
-    );
-  });
+  );
 }
 
 // ======================================================
-// MS2 - ESTOQUE
-// CONSULTA DE ESTOQUE
+// CABEÇALHO DA TABELA DE ESTOQUE
 //
-// MODO MOCK:
-// Utiliza as bolsas simuladas e as movimentações
-// realizadas durante a sessão do navegador.
+// Preserva as sete colunas do layout original.
+// ======================================================
+
+function CabecalhoTabela() {
+  return (
+    <thead className="bg-[#D1E1F1] text-azul-1">
+
+      <tr>
+
+        <th className="px-3 py-3">
+          ID da Bolsa
+        </th>
+
+        <th className="px-3 py-3">
+          Tipo Sanguíneo
+        </th>
+
+        <th className="px-3 py-3">
+          Data da Entrada
+        </th>
+
+        <th className="px-3 py-3">
+          Data de Validade
+        </th>
+
+        <th className="px-3 py-3">
+          Status
+        </th>
+
+        <th className="px-3 py-3">
+          Volume (mL)
+        </th>
+
+        <th className="px-3 py-3">
+          Detalhes do item
+        </th>
+
+      </tr>
+
+    </thead>
+  );
+}
+
+// ======================================================
+// MS2 - CONSULTA DE ESTOQUE
 //
-// MODO REAL:
-// Consulta automaticamente GET /estoque.
+// Preserva:
+// - Sidebar compartilhada;
+// - Autenticação JWT;
+// - Consulta automática da API;
+// - Pesquisa;
+// - Filtro de vencimento;
+// - Paginação;
+// - Consulta dos detalhes das bolsas;
+// - Botão Voltar.
 //
-// A comunicação acontece de forma transparente.
-//
-// Não apresenta:
-//
-// - Faixa de identificação do modo.
-// - Faixa de consulta bem-sucedida.
-// - Informações técnicas sobre a API.
-// - Botão Atualizar dados.
-// - Faixa de autenticação.
-//
-// Quando não existir sessão válida no modo real,
-// redireciona automaticamente para o login.
+// As fontes de dados são controladas internamente.
 // ======================================================
 
 function ConsultaEstoque() {
@@ -437,74 +714,93 @@ function ConsultaEstoque() {
   // NAVEGAÇÃO
   // ====================================================
 
-  const router = useRouter();
+  const router =
+    useRouter();
 
-  const parametros = useSearchParams();
+  const parametros =
+    useSearchParams();
 
   // ====================================================
   // RECUPERAR USUÁRIO AUTENTICADO
   // ====================================================
 
-  const noNavegador = useSyncExternalStore(
-    inscreverNavegador,
-    estaNoNavegador,
-    estaNoServidor
-  );
+  const noNavegador =
+    useSyncExternalStore(
+      inscreverNavegador,
 
-  const sessao = noNavegador
-    ? lerSessao()
-    : null;
+      estaNoNavegador,
+
+      estaNoServidor
+    );
+
+  const sessao =
+    noNavegador
+
+      ? lerSessao()
+
+      : null;
 
   const possuiSessao =
-    Boolean(sessao?.token);
+    Boolean(
+      sessao?.token
+    );
+
+  // ====================================================
+  // DADOS DA SIDEBAR
+  // ====================================================
 
   const usuarioEstoque = {
-    nome: sessao?.nome ?? "",
+    nome:
+      sessao?.nome ?? "",
 
-    cargo: sessao
-      ? CARGO_POR_PERFIL[sessao.perfil]
-      : "",
+    cargo:
+      sessao
+
+        ? CARGO_POR_PERFIL[
+            sessao.perfil
+          ]
+
+        : "",
   };
 
   // ====================================================
   // ESTADOS DA PÁGINA
   // ====================================================
 
-  const [busca, setBusca] =
-    useState("");
+  const [
+    busca,
+    setBusca,
+  ] = useState("");
 
-  const [paginaAtual, setPaginaAtual] =
-    useState(1);
+  const [
+    paginaAtual,
+    setPaginaAtual,
+  ] = useState(1);
 
-  const [estadoApi, setEstadoApi] =
-    useState<EstadoConsultaApi>({
-      status: "carregando",
-    });
+  const [
+    estadoApi,
+    setEstadoApi,
+  ] = useState<EstadoConsultaApi>({
+    status: "carregando",
+  });
 
   // ====================================================
-  // REDIRECIONAR AUTOMATICAMENTE PARA O LOGIN
-  //
-  // Utiliza o roteamento do Next.js, respeitando
-  // o basePath configurado para produção.
-  //
-  // Local:
-  // /admin/login
-  //
-  // Senac:
-  // /hemovida/admin/login
-  //
-  // O modo mock permanece disponível para os
-  // testes locais de desenvolvimento.
+  // PROTEGER ACESSO NO AMBIENTE SENAC
   // ====================================================
 
   useEffect(() => {
     if (
       !USAR_MOCK &&
+
       noNavegador &&
+
       !possuiSessao
     ) {
-      router.replace("/admin/login");
+      router.replace(
+        "/admin/login"
+      );
     }
+
   }, [
     noNavegador,
     possuiSessao,
@@ -512,57 +808,75 @@ function ConsultaEstoque() {
   ]);
 
   // ====================================================
-  // DATA DE REFERÊNCIA DA SIMULAÇÃO
+  // DATA DE REFERÊNCIA
+  //
+  // Obtida diretamente no navegador.
+  //
+  // Não utiliza a data em que o build foi executado.
   // ====================================================
 
-  const dataReferencia = useSyncExternalStore(
-    inscreverNavegador,
-    obterDataHoje,
-    obterSnapshotServidor
-  );
+  const dataReferencia =
+    useSyncExternalStore(
+      inscreverNavegador,
+
+      obterDataHoje,
+
+      obterSnapshotServidor
+    );
 
   // ====================================================
-  // FILTRO DE VENCIMENTO RECEBIDO PELO DASHBOARD
+  // FILTRO RECEBIDO PELO DASHBOARD
+  //
+  // URL:
+  // /admin/estoque/consulta?status=a-vencer
   // ====================================================
 
   const filtroVencimentoSolicitado =
-    parametros.get("status") === "a-vencer";
+    parametros.get("status") ===
+    "a-vencer";
 
   const somenteAVencer =
-    USAR_MOCK &&
+    POSSUI_BASE_COMPLEMENTAR &&
+
     filtroVencimentoSolicitado;
 
   const filtroIndisponivel =
-    !USAR_MOCK &&
+    !POSSUI_BASE_COMPLEMENTAR &&
+
     filtroVencimentoSolicitado;
 
   // ====================================================
-  // MS2 - ESTOQUE
-  // CONSULTAR AUTOMATICAMENTE O ESTOQUE REAL
+  // CONSULTAR ESTOQUE PELA API
   //
   // GET /estoque
   //
-  // Utiliza a configuração existente no api.ts.
+  // A comunicação permanece ativa no Senac.
   //
-  // O token JWT é incluído automaticamente
-  // pelo serviço compartilhado.
-  //
-  // Não depende de botão de atualização.
+  // Utiliza a autenticação JWT configurada no
+  // serviço compartilhado api.ts.
   // ====================================================
 
   useEffect(() => {
     if (
       USAR_MOCK ||
+
       !noNavegador ||
+
       !possuiSessao
     ) {
       return;
     }
 
-    let consultaAtiva = true;
+    let consultaAtiva =
+      true;
 
     async function carregarEstoqueApi() {
       try {
+
+        // ==============================================
+        // EXECUTAR CONSULTA REAL
+        // ==============================================
+
         const registros =
           await consultarEstoqueApi();
 
@@ -572,6 +886,7 @@ function ConsultaEstoque() {
 
         setEstadoApi({
           status: "sucesso",
+
           registros,
         });
 
@@ -581,24 +896,34 @@ function ConsultaEstoque() {
           return;
         }
 
-        // SESSÃO EXPIRADA OU NÃO AUTORIZADA
+        // ==============================================
+        // SESSÃO EXPIRADA OU INVÁLIDA
+        // ==============================================
 
         if (
           erro instanceof ErroDeApi &&
+
           erro.status === 401
         ) {
-          router.replace("/admin/login");
+          router.replace(
+            "/admin/login"
+          );
+
           return;
         }
 
+        // ==============================================
         // ACESSO NÃO PERMITIDO
+        // ==============================================
 
         if (
           erro instanceof ErroDeApi &&
+
           erro.status === 403
         ) {
           setEstadoApi({
             status: "erro",
+
             mensagem:
               "Você não possui permissão para consultar o estoque.",
           });
@@ -606,13 +931,13 @@ function ConsultaEstoque() {
           return;
         }
 
-        // ERRO DE CONSULTA
-        //
-        // Apresenta uma mensagem simples,
-        // sem expor detalhes técnicos da API.
+        // ==============================================
+        // FALHA NA CONSULTA
+        // ==============================================
 
         setEstadoApi({
           status: "erro",
+
           mensagem:
             "Não foi possível carregar os registros do estoque. Atualize a página para tentar novamente.",
         });
@@ -632,233 +957,430 @@ function ConsultaEstoque() {
   ]);
 
   // ====================================================
-  // OBTER ESTOQUE ATUALIZADO SIMULADO
+  // OBTER ESTOQUE MOCK LOCAL
   //
-  // Não acessa a base simulada no modo real.
+  // Preserva o comportamento original no localhost.
   // ====================================================
 
-  const obterSnapshotBolsas = useCallback(() => {
-    if (!USAR_MOCK || !dataReferencia) {
-      return "";
-    }
+  const obterSnapshotBolsas =
+    useCallback(() => {
+      if (
+        !USAR_MOCK ||
 
-    return JSON.stringify(
-      obterEstoqueAtualizado(dataReferencia)
+        !dataReferencia
+      ) {
+        return "";
+      }
+
+      return JSON.stringify(
+        obterEstoqueAtualizado(
+          dataReferencia
+        )
+      );
+
+    }, [
+      dataReferencia,
+    ]);
+
+  // ====================================================
+  // MONITORAR ALTERAÇÕES DO ESTOQUE LOCAL
+  // ====================================================
+
+  const snapshotBolsas =
+    useSyncExternalStore(
+      inscreverTransacoes,
+
+      obterSnapshotBolsas,
+
+      obterSnapshotServidor
     );
 
-  }, [dataReferencia]);
-
   // ====================================================
-  // MONITORAR ALTERAÇÕES NO ESTOQUE SIMULADO
+  // CONVERTER SNAPSHOT
   // ====================================================
 
-  const snapshotBolsas = useSyncExternalStore(
-    inscreverTransacoes,
-    obterSnapshotBolsas,
-    obterSnapshotServidor
-  );
+  const bolsasMock =
+    useMemo<Bolsa[]>(() => {
+      if (
+        !USAR_MOCK ||
+
+        !snapshotBolsas
+      ) {
+        return [];
+      }
+
+      return JSON.parse(
+        snapshotBolsas
+      ) as Bolsa[];
+
+    }, [
+      snapshotBolsas,
+    ]);
 
   // ====================================================
-  // CONVERTER SNAPSHOT EM REGISTROS DE BOLSAS
+  // OBTER BASE COMPLEMENTAR CENTRALIZADA
+  //
+  // Utiliza a mesma base compartilhada com
+  // o Dashboard e os relatórios.
+  //
+  // As quantidades são calculadas pela camada
+  // de dados e não fixadas nesta página.
   // ====================================================
 
-  const bolsas = useMemo<Bolsa[]>(() => {
-    if (!snapshotBolsas) {
-      return [];
-    }
+  const bolsasDemonstracao =
+    useMemo<Bolsa[]>(() => {
+      if (
+        !USAR_DEMONSTRACAO ||
 
-    return JSON.parse(
+        !dataReferencia ||
+
+        !possuiSessao
+      ) {
+        return [];
+      }
+
+      return obterBolsasDemonstracao(
+        dataReferencia
+      );
+
+    }, [
+      dataReferencia,
+      possuiSessao,
+    ]);
+
+  // ====================================================
+  // SELECIONAR BASE LOCAL
+  //
+  // Mantém referências estáveis para os hooks.
+  // ====================================================
+
+  const bolsas =
+    useMemo<Bolsa[]>(
+      () =>
+        USAR_MOCK
+
+          ? bolsasMock
+
+          : bolsasDemonstracao,
+
+      [
+        bolsasMock,
+        bolsasDemonstracao,
+      ]
+    );
+
+  // ====================================================
+  // VERIFICAR CARREGAMENTO DO MOCK LOCAL
+  // ====================================================
+
+  const dadosMockCarregados =
+    Boolean(
+      dataReferencia &&
+
       snapshotBolsas
-    ) as Bolsa[];
-
-  }, [snapshotBolsas]);
+    );
 
   // ====================================================
-  // VERIFICAR CARREGAMENTO DOS DADOS
+  // VERIFICAR CARREGAMENTO GERAL
+  //
+  // Não utiliza dados complementares como
+  // alternativa para falhas da API.
   // ====================================================
 
-  const dadosMockCarregados = Boolean(
-    dataReferencia &&
-    snapshotBolsas
-  );
+  const dadosCarregados =
+    USAR_MOCK
 
-  const dadosCarregados = USAR_MOCK
-    ? dadosMockCarregados
-    : possuiSessao &&
-      estadoApi.status === "sucesso";
+      ? dadosMockCarregados
+
+      : possuiSessao &&
+
+        estadoApi.status === "sucesso" &&
+
+        (
+          !USAR_DEMONSTRACAO ||
+
+          Boolean(
+            dataReferencia
+          )
+        );
+
+  // ====================================================
+  // IDENTIFICAR ERRO NA API
+  // ====================================================
 
   const erroApi =
     !USAR_MOCK &&
+
     estadoApi.status === "erro"
+
       ? estadoApi.mensagem
+
       : null;
 
   // ====================================================
-  // FILTRAR BOLSAS SIMULADAS
+  // FILTRAR BOLSAS DA BASE LOCAL
   //
-  // Preserva a pesquisa exata por tipo sanguíneo
-  // e o filtro de vencimento.
+  // Aplica o filtro de vencimento recebido
+  // pelo Dashboard e a pesquisa do usuário.
   // ====================================================
 
-  const bolsasFiltradas = useMemo(() => {
-    if (!USAR_MOCK) {
-      return [];
-    }
+  const bolsasFiltradas =
+    useMemo(() => {
+      if (
+        !POSSUI_BASE_COMPLEMENTAR
+      ) {
+        return [];
+      }
 
-    const bolsasParaConsulta =
-      somenteAVencer
-        ? consultarBolsasAVencer(bolsas)
-        : bolsas;
+      const bolsasParaConsulta =
+        somenteAVencer
 
-    return pesquisarBolsas(
-      bolsasParaConsulta,
-      busca
-    );
+          ? consultarBolsasAVencer(
+              bolsas
+            )
 
-  }, [
-    bolsas,
-    busca,
-    somenteAVencer,
-  ]);
+          : bolsas;
+
+      return pesquisarBolsasLocais(
+        bolsasParaConsulta,
+
+        busca
+      );
+
+    }, [
+      bolsas,
+      busca,
+      somenteAVencer,
+    ]);
 
   // ====================================================
-  // OBTER REGISTROS REAIS PRESENTES NO ESTOQUE
-  //
-  // Exclui os registros que possuem data de saída.
+  // OBTER REGISTROS ATUAIS DO ESTOQUE
   //
   // Utiliza o mesmo critério do Dashboard.
-  // ====================================================
-
-  const estoqueReal = useMemo(() => {
-    if (
-      USAR_MOCK ||
-      estadoApi.status !== "sucesso"
-    ) {
-      return [];
-    }
-
-    return filtrarEstoqueAtualApi(
-      estadoApi.registros
-    );
-
-  }, [estadoApi]);
-
-  // ====================================================
-  // PESQUISAR REGISTROS REAIS
-  // ====================================================
-
-  const estoqueRealFiltrado = useMemo(() => {
-    if (
-      USAR_MOCK ||
-      filtroIndisponivel
-    ) {
-      return [];
-    }
-
-    return pesquisarEstoqueApi(
-      estoqueReal,
-      busca
-    );
-
-  }, [
-    estoqueReal,
-    busca,
-    filtroIndisponivel,
-  ]);
-
-  // ====================================================
-  // CONVERTER REGISTROS PARA APRESENTAÇÃO
   //
-  // A tabela utiliza exclusivamente os registros
-  // correspondentes ao modo selecionado.
+  // Registros com data de saída não são incluídos
+  // na consulta do estoque atual.
   // ====================================================
 
-  const linhas = useMemo<LinhaEstoque[]>(() => {
-    if (!dadosCarregados) {
-      return [];
-    }
+  const estoqueReal =
+    useMemo<EstoqueApi[]>(() => {
+      if (
+        USAR_MOCK ||
 
-    if (USAR_MOCK) {
-      return bolsasFiltradas.map(
-        converterBolsaMock
+        !possuiSessao ||
+
+        estadoApi.status !== "sucesso"
+      ) {
+        return [];
+      }
+
+      return filtrarEstoqueAtualApi(
+        estadoApi.registros
       );
-    }
 
-    return estoqueRealFiltrado.map(
-      converterEstoqueApi
+    }, [
+      estadoApi,
+      possuiSessao,
+    ]);
+
+  // ====================================================
+  // FILTRAR REGISTROS DA API
+  //
+  // O contrato atual não disponibiliza informações
+  // sobre a validade das bolsas.
+  //
+  // Por isso, esses registros não são incluídos
+  // no filtro de vencimento.
+  // ====================================================
+
+  const estoqueRealFiltrado =
+    useMemo(() => {
+      if (
+        USAR_MOCK ||
+
+        filtroVencimentoSolicitado
+      ) {
+        return [];
+      }
+
+      return pesquisarEstoqueApi(
+        estoqueReal,
+
+        busca
+      );
+
+    }, [
+      estoqueReal,
+      busca,
+      filtroVencimentoSolicitado,
+    ]);
+
+  // ====================================================
+  // COMBINAR LINHAS PARA APRESENTAÇÃO
+  //
+  // LOCALHOST:
+  // Utiliza exclusivamente a base mock local.
+  //
+  // SENAC:
+  // Apresenta primeiro os registros cadastrados
+  // pela API e depois a base complementar.
+  //
+  // Os identificadores e links permanecem
+  // separados internamente.
+  // ====================================================
+
+  const linhas =
+    useMemo<LinhaEstoque[]>(() => {
+      if (
+        !dadosCarregados
+      ) {
+        return [];
+      }
+
+      // ================================================
+      // LOCALHOST
+      // ================================================
+
+      if (USAR_MOCK) {
+        return bolsasFiltradas.map(
+          (bolsa) =>
+            converterBolsaLocal(
+              bolsa,
+
+              "mock"
+            )
+        );
+      }
+
+      // ================================================
+      // REGISTROS CADASTRADOS
+      // ================================================
+
+      const linhasReais =
+        estoqueRealFiltrado.map(
+          converterEstoqueApi
+        );
+
+      // ================================================
+      // BASE COMPLEMENTAR
+      // ================================================
+
+      const linhasComplementares =
+        USAR_DEMONSTRACAO
+
+          ? bolsasFiltradas.map(
+              (bolsa) =>
+                converterBolsaLocal(
+                  bolsa,
+
+                  "demonstracao"
+                )
+            )
+
+          : [];
+
+      // ================================================
+      // RESULTADO DA CONSULTA
+      // ================================================
+
+      return [
+        ...linhasReais,
+
+        ...linhasComplementares,
+      ];
+
+    }, [
+      dadosCarregados,
+      bolsasFiltradas,
+      estoqueRealFiltrado,
+    ]);
+
+  // ====================================================
+  // CALCULAR PAGINAÇÃO
+  //
+  // Mantém oito registros por página.
+  // ====================================================
+
+  const totalPaginas =
+    Math.max(
+      1,
+
+      Math.ceil(
+        linhas.length /
+        ITENS_POR_PAGINA
+      )
     );
 
-  }, [
-    dadosCarregados,
-    bolsasFiltradas,
-    estoqueRealFiltrado,
-  ]);
+  const paginaExibida =
+    Math.min(
+      paginaAtual,
 
-  // ====================================================
-  // PAGINAÇÃO
-  // ====================================================
-
-  const totalPaginas = Math.max(
-    1,
-    Math.ceil(
-      linhas.length / ITENS_POR_PAGINA
-    )
-  );
-
-  const paginaExibida = Math.min(
-    paginaAtual,
-    totalPaginas
-  );
+      totalPaginas
+    );
 
   const inicio =
-    (paginaExibida - 1) *
-    ITENS_POR_PAGINA;
+    (
+      paginaExibida - 1
+    ) * ITENS_POR_PAGINA;
 
-  const linhasPagina = linhas.slice(
-    inicio,
-    inicio + ITENS_POR_PAGINA
-  );
+  const linhasPagina =
+    linhas.slice(
+      inicio,
+
+      inicio +
+      ITENS_POR_PAGINA
+    );
 
   // ====================================================
   // ATUALIZAR PESQUISA
+  //
+  // Retorna automaticamente à primeira página.
   // ====================================================
 
-  function atualizarBusca(valor: string) {
-    setBusca(valor);
+  function atualizarBusca(
+    valor: string
+  ) {
+    setBusca(
+      valor
+    );
+
     setPaginaAtual(1);
   }
 
   // ====================================================
   // LIMPAR FILTRO DE VENCIMENTO
   //
-  // Preserva o prefixo /hemovida quando publicado
-  // no ambiente do Senac.
+  // Preserva o basePath do ambiente Senac.
+  //
+  // Mantém os demais parâmetros da URL.
   // ====================================================
 
   function limparFiltroVencimento() {
     setPaginaAtual(1);
 
-    const url = new URL(
-      window.location.href
-    );
+    const url =
+      new URL(
+        window.location.href
+      );
 
-    url.searchParams.delete("status");
+    url.searchParams.delete(
+      "status"
+    );
 
     window.history.replaceState(
       null,
+
       "",
+
       url.pathname +
-        url.search +
-        url.hash
+      url.search +
+      url.hash
     );
   }
 
   // ====================================================
-  // PROTEGER A INTERFACE DURANTE A VERIFICAÇÃO
+  // PROTEGER INTERFACE DURANTE A VERIFICAÇÃO
   // DA SESSÃO E O REDIRECIONAMENTO
-  //
-  // Não apresenta informações de autenticação
-  // dentro da página de estoque.
   //
   // Todos os hooks são executados antes
   // deste retorno condicional.
@@ -866,91 +1388,113 @@ function ConsultaEstoque() {
 
   if (
     !USAR_MOCK &&
-    (!noNavegador || !possuiSessao)
+
+    (
+      !noNavegador ||
+
+      !possuiSessao
+    )
   ) {
     return null;
   }
 
   // ====================================================
-  // INTERFACE DA CONSULTA
+  // INTERFACE DA PÁGINA
   // ====================================================
 
   return (
     <div className="flex min-h-screen bg-cinza-azulado">
 
-      {/* ========================================
-          MS2 - ESTOQUE
-          Sidebar compartilhada da Bia
-          ======================================== */}
+      {/* ==============================================
+          SIDEBAR COMPARTILHADA
+          ============================================== */}
 
       <Sidebar
         itens={MENU_ESTOQUE}
         usuario={usuarioEstoque}
       />
 
-      {/* CONTEÚDO PRINCIPAL */}
+      {/* ==============================================
+          CONTEÚDO PRINCIPAL
+          ============================================== */}
 
       <main className="min-w-0 flex-1 px-10 py-12">
 
-        {/* ========================================
+        {/* ============================================
             BARRA DE PESQUISA
-            ======================================== */}
+            ============================================ */}
 
         <form
           role="search"
+
           onSubmit={(evento) =>
             evento.preventDefault()
           }
+
           className="mb-10 flex overflow-hidden rounded-md border border-gray-300 bg-card"
         >
 
           <input
             type="search"
+
             placeholder={
-              USAR_MOCK
-                ? "Buscar por tipo sanguíneo, código da bolsa, validade ou status"
+              POSSUI_BASE_COMPLEMENTAR
+
+                ? "Buscar por tipo sanguíneo, código da bolsa, entrada, validade ou status"
+
                 : "Buscar por ID da bolsa, ID do estoque, data de entrada ou status"
             }
+
             aria-label={
-              USAR_MOCK
-                ? "Buscar bolsas por tipo, código, validade ou status"
+              POSSUI_BASE_COMPLEMENTAR
+
+                ? "Buscar bolsas por tipo, código, entrada, validade ou status"
+
                 : "Buscar registros por ID, data de entrada ou status"
             }
+
             value={busca}
+
             onChange={(evento) =>
-              atualizarBusca(evento.target.value)
+              atualizarBusca(
+                evento.target.value
+              )
             }
+
             className="w-full px-4 py-3 text-preto outline-none placeholder:text-preto/50"
           />
 
-          {/* BOTÃO DE PESQUISA */}
-
           <Button
             type="submit"
+
             variante="suave"
+
             tamanho="sm"
+
             aria-label="Pesquisar bolsas"
+
             className="rounded-none border-l border-gray-300 px-5"
           >
+
             <Lupa />
+
           </Button>
 
         </form>
 
-        {/* ========================================
-            TÍTULO DA PÁGINA
-
-            Sem botão de atualização.
-            Sem faixas técnicas.
-            ======================================== */}
+        {/* ============================================
+            TÍTULO ORIGINAL DA PÁGINA
+            ============================================ */}
 
         <h1 className="mb-8 text-2xl font-bold text-azul-1">
+
           Estoque de bolsas de Sangue
+
         </h1>
 
-        {/* ========================================
-            FILTRO DE VENCIMENTO - MODO MOCK
-            ======================================== */}
+        {/* ============================================
+            FILTRO DE VENCIMENTO
+            ============================================ */}
 
         {somenteAVencer && (
 
@@ -959,206 +1503,247 @@ function ConsultaEstoque() {
             <div className="flex items-center gap-3">
 
               <span className="rounded-full bg-[#F4D18B] px-3 py-1 text-sm font-semibold text-azul-1">
+
                 A vencer
+
               </span>
 
-              <p
-                className="text-sm font-medium text-azul-1"
-                role="status"
-              >
-                {dadosCarregados ? (
-                  <>
-                    Exibindo {linhas.length} bolsa(s)
-                    com vencimento em até{" "}
-                    {DIAS_ALERTA_VENCIMENTO} dias.
-                  </>
-                ) : (
-                  "Carregando bolsas em alerta de vencimento..."
+              <div>
+
+                <p
+                  className="text-sm font-medium text-azul-1"
+
+                  role="status"
+                >
+
+                  {dadosCarregados ? (
+
+                    <>
+
+                      Exibindo {linhas.length} bolsa(s)
+                      com vencimento em até{" "}
+
+                      {DIAS_ALERTA_VENCIMENTO}
+
+                      {" dias."}
+
+                    </>
+
+                  ) : erroApi ? (
+
+                    "Não foi possível carregar as bolsas."
+
+                  ) : (
+
+                    "Carregando bolsas em alerta de vencimento..."
+
+                  )}
+
+                </p>
+
+                {!USAR_MOCK && (
+
+                  <p className="mt-1 text-xs text-gray-600">
+
+                    Registros sem data de validade informada
+                    não são incluídos neste filtro.
+
+                  </p>
+
                 )}
-              </p>
+
+              </div>
 
             </div>
 
             <Button
               type="button"
+
               variante="voltar"
+
               tamanho="sm"
-              onClick={limparFiltroVencimento}
+
+              onClick={
+                limparFiltroVencimento
+              }
             >
+
               Limpar filtro
+
             </Button>
 
           </div>
 
         )}
 
-        {/* ========================================
-            FILTRO DE VENCIMENTO INDISPONÍVEL
-
-            Mensagem funcional, sem informações
-            técnicas sobre a comunicação.
-            ======================================== */}
+        {/* ============================================
+            FILTRO INDISPONÍVEL
+            ============================================ */}
 
         {filtroIndisponivel && (
 
           <div className="mb-6 flex items-center justify-between gap-4 rounded-md border border-[#E8D09E] bg-[#FFF0D4] px-5 py-3">
 
             <p className="text-sm font-medium text-azul-1">
+
               O filtro de vencimento está
               temporariamente indisponível.
+
             </p>
 
             <Button
               type="button"
+
               variante="voltar"
+
               tamanho="sm"
-              onClick={limparFiltroVencimento}
+
+              onClick={
+                limparFiltroVencimento
+              }
             >
+
               Limpar filtro
+
             </Button>
 
           </div>
 
         )}
 
-        {/* ========================================
+        {/* ============================================
             TABELA DE ESTOQUE
-            ======================================== */}
+            ============================================ */}
 
         <div className="overflow-x-auto bg-card">
 
           <table className="w-full border-collapse text-center text-sm">
 
-            {/* CABEÇALHO */}
+            {/* ========================================
+                CABEÇALHO
+                ======================================== */}
 
-            <thead className="bg-[#D1E1F1] text-azul-1">
+            <CabecalhoTabela />
 
-              <tr>
-
-                <th className="px-3 py-3">
-                  ID da Bolsa
-                </th>
-
-                <th className="px-3 py-3">
-                  Tipo Sanguíneo
-                </th>
-
-                <th className="px-3 py-3">
-                  Data da Entrada
-                </th>
-
-                <th className="px-3 py-3">
-                  Data de Validade
-                </th>
-
-                <th className="px-3 py-3">
-                  Status
-                </th>
-
-                <th className="px-3 py-3">
-                  Volume (mL)
-                </th>
-
-                <th className="px-3 py-3">
-                  Detalhes do item
-                </th>
-
-              </tr>
-
-            </thead>
-
-            {/* ======================================
-                REGISTROS DO ESTOQUE
-                ====================================== */}
+            {/* ========================================
+                REGISTROS
+                ======================================== */}
 
             <tbody>
 
-              {linhasPagina.map((linha) => (
+              {linhasPagina.map(
+                (linha) => (
 
-                <tr
-                  key={linha.idRegistro}
-                  className="h-[66px] border-b border-gray-100 text-preto hover:bg-gray-50"
-                >
+                  <tr
+                    key={
+                      `${linha.origem}:${linha.idRegistro}`
+                    }
 
-                  {/* ID DA BOLSA */}
+                    className="h-[66px] border-b border-gray-100 text-preto hover:bg-gray-50"
+                  >
 
-                  <td className="px-3 font-semibold">
-                    {linha.idBolsa}
-                  </td>
+                    {/* ==================================
+                        ID DA BOLSA
+                        ================================== */}
 
-                  {/* TIPO SANGUÍNEO */}
+                    <td className="px-3 font-semibold">
 
-                  <td className="px-3 font-semibold">
-                    {linha.tipoSanguineo}
-                  </td>
+                      {linha.idBolsa}
 
-                  {/* DATA DE ENTRADA */}
+                    </td>
 
-                  <td className="px-3">
-                    {linha.entrada}
-                  </td>
+                    {/* ==================================
+                        TIPO SANGUÍNEO
+                        ================================== */}
 
-                  {/* DATA DE VALIDADE */}
+                    <td className="px-3 font-semibold">
 
-                  <td className="px-3">
-                    {linha.validade}
-                  </td>
+                      {linha.tipoSanguineo}
 
-                  {/* STATUS */}
+                    </td>
 
-                  <td className="px-3">
+                    {/* ==================================
+                        DATA DE ENTRADA
+                        ================================== */}
 
-                    <span
-                      className={`inline-block min-w-28 rounded-full px-3 py-2 font-medium text-azul-1 ${linha.cor}`}
-                    >
-                      {linha.status}
-                    </span>
+                    <td className="px-3">
 
-                  </td>
+                      {linha.entrada}
 
-                  {/* VOLUME */}
+                    </td>
 
-                  <td className="px-3">
-                    {linha.volume}
-                  </td>
+                    {/* ==================================
+                        DATA DE VALIDADE
+                        ================================== */}
 
-                  {/* ==================================
-                      ACESSO AOS DETALHES DA BOLSA
+                    <td className="px-3">
 
-                      MODO MOCK:
-                      Utiliza o código simulado.
+                      {linha.validade}
 
-                      MODO REAL:
-                      Utiliza o estoque_id.
-                      ================================== */}
+                    </td>
 
-                  <td className="px-3">
+                    {/* ==================================
+                        STATUS
+                        ================================== */}
 
-                    <Link
-                      href={linha.href}
-                      aria-label={
-                        USAR_MOCK
-                          ? `Detalhes da bolsa ${linha.idBolsa}`
-                          : `Detalhes da bolsa ${linha.idBolsa}, registro de estoque ${linha.idRegistro}`
-                      }
-                      title={`Consultar bolsa ${linha.idBolsa}`}
-                      className="inline-flex rounded p-2 text-azul-1 hover:bg-azul-3/30"
-                    >
-                      <Lupa tamanho={23} />
-                    </Link>
+                    <td className="px-3">
 
-                  </td>
+                      <span
+                        className={`inline-block min-w-28 rounded-full px-3 py-2 font-medium text-azul-1 ${linha.cor}`}
+                      >
 
-                </tr>
+                        {linha.status}
 
-              ))}
+                      </span>
 
-              {/* ==================================
+                    </td>
+
+                    {/* ==================================
+                        VOLUME
+                        ================================== */}
+
+                    <td className="px-3">
+
+                      {linha.volume}
+
+                    </td>
+
+                    {/* ==================================
+                        DETALHES DO ITEM
+                        ================================== */}
+
+                    <td className="px-3">
+
+                      <Link
+                        href={linha.href}
+
+                        aria-label={
+                          `Detalhes da bolsa ${linha.idBolsa}`
+                        }
+
+                        title={
+                          `Consultar bolsa ${linha.idBolsa}`
+                        }
+
+                        className="inline-flex rounded p-2 text-azul-1 hover:bg-azul-3/30"
+                      >
+
+                        <Lupa
+                          tamanho={23}
+                        />
+
+                      </Link>
+
+                    </td>
+
+                  </tr>
+
+                )
+              )}
+
+              {/* ======================================
                   ERRO NA CONSULTA
-
-                  Mensagem apresentada somente
-                  dentro da tabela.
-                  ================================== */}
+                  ====================================== */}
 
               {erroApi && (
 
@@ -1166,88 +1751,102 @@ function ConsultaEstoque() {
 
                   <td
                     colSpan={7}
+
                     className="px-4 py-12 text-gray-600"
+
                     role="alert"
                   >
+
                     {erroApi}
+
                   </td>
 
                 </tr>
 
               )}
 
-              {/* ==================================
-                  CARREGAMENTO DO ESTOQUE
-                  ================================== */}
+              {/* ======================================
+                  CARREGAMENTO
+                  ====================================== */}
 
               {!dadosCarregados &&
+
                 !erroApi && (
 
-                <tr>
+                  <tr>
 
-                  <td
-                    colSpan={7}
-                    className="px-4 py-12 text-gray-600"
-                    role="status"
-                  >
-                    Carregando estoque...
-                  </td>
+                    <td
+                      colSpan={7}
 
-                </tr>
+                      className="px-4 py-12 text-gray-600"
 
-              )}
+                      role="status"
+                    >
 
-              {/* ==================================
+                      Carregando estoque...
+
+                    </td>
+
+                  </tr>
+
+                )}
+
+              {/* ======================================
                   FILTRO INDISPONÍVEL
-                  ================================== */}
+                  ====================================== */}
 
               {dadosCarregados &&
+
                 filtroIndisponivel && (
 
-                <tr>
+                  <tr>
 
-                  <td
-                    colSpan={7}
-                    className="px-4 py-12 text-gray-600"
-                  >
-                    Limpe o filtro de vencimento
-                    para consultar o estoque.
-                  </td>
+                    <td
+                      colSpan={7}
 
-                </tr>
+                      className="px-4 py-12 text-gray-600"
+                    >
 
-              )}
+                      Limpe o filtro de vencimento
+                      para consultar o estoque.
 
-              {/* ==================================
+                    </td>
+
+                  </tr>
+
+                )}
+
+              {/* ======================================
                   NENHUM REGISTRO ENCONTRADO
-
-                  Não apresenta mensagens sobre
-                  a comunicação com a API.
-                  ================================== */}
+                  ====================================== */}
 
               {dadosCarregados &&
+
                 !filtroIndisponivel &&
+
                 linhasPagina.length === 0 && (
 
-                <tr>
+                  <tr>
 
-                  <td
-                    colSpan={7}
-                    className="px-4 py-12 text-gray-600"
-                  >
+                    <td
+                      colSpan={7}
 
-                    {!USAR_MOCK &&
-                      estoqueReal.length === 0
+                      className="px-4 py-12 text-gray-600"
+                    >
 
-                        ? "Nenhuma bolsa encontrada no estoque."
+                      {!busca &&
 
-                        : "Nenhuma bolsa encontrada para os filtros selecionados."}
+                        !somenteAVencer
 
-                  </td>
+                          ? "Nenhuma bolsa encontrada no estoque."
 
-                </tr>
+                          : "Nenhuma bolsa encontrada para os filtros selecionados."}
 
-              )}
+                    </td>
+
+                  </tr>
+
+                )}
 
             </tbody>
 
@@ -1255,108 +1854,161 @@ function ConsultaEstoque() {
 
         </div>
 
-        {/* ========================================
+        {/* ============================================
             PAGINAÇÃO
-            ======================================== */}
+            ============================================ */}
 
         <div className="mt-12 flex items-center justify-between">
 
           <div className="flex items-center gap-3">
 
-            {/* PÁGINA ANTERIOR */}
+            {/* ========================================
+                PÁGINA ANTERIOR
+                ======================================== */}
 
             <Button
               type="button"
+
               variante="suave"
+
               tamanho="sm"
+
               onClick={() =>
                 setPaginaAtual(
                   Math.max(
                     1,
+
                     paginaExibida - 1
                   )
                 )
               }
+
               disabled={
                 !dadosCarregados ||
+
                 paginaExibida === 1
               }
+
               aria-label="Página anterior"
+
               className="min-w-8 !px-2 !py-1 text-base"
             >
+
               ‹
+
             </Button>
 
-            {/* NÚMEROS DAS PÁGINAS */}
+            {/* ========================================
+                NÚMEROS DAS PÁGINAS
+                ======================================== */}
 
             {Array.from(
               {
-                length: totalPaginas,
+                length:
+                  totalPaginas,
               },
-              (_, indice) => indice + 1
-            ).map((pagina) => (
 
-              <Button
-                key={pagina}
-                type="button"
-                variante={
-                  paginaExibida === pagina
-                    ? "secundario"
-                    : "suave"
-                }
-                tamanho="sm"
-                onClick={() =>
-                  setPaginaAtual(pagina)
-                }
-                disabled={
-                  !dadosCarregados ||
-                  linhas.length === 0
-                }
-                aria-label={`Página ${pagina}`}
-                aria-current={
-                  paginaExibida === pagina
-                    ? "page"
-                    : undefined
-                }
-                className="min-w-8 !px-2 !py-1"
-              >
-                {pagina}
-              </Button>
+              (_, indice) =>
+                indice + 1
 
-            ))}
+            ).map(
+              (pagina) => (
 
-            {/* PRÓXIMA PÁGINA */}
+                <Button
+                  key={pagina}
+
+                  type="button"
+
+                  variante={
+                    paginaExibida === pagina
+
+                      ? "secundario"
+
+                      : "suave"
+                  }
+
+                  tamanho="sm"
+
+                  onClick={() =>
+                    setPaginaAtual(
+                      pagina
+                    )
+                  }
+
+                  disabled={
+                    !dadosCarregados ||
+
+                    linhas.length === 0
+                  }
+
+                  aria-label={
+                    `Página ${pagina}`
+                  }
+
+                  aria-current={
+                    paginaExibida === pagina
+
+                      ? "page"
+
+                      : undefined
+                  }
+
+                  className="min-w-8 !px-2 !py-1"
+                >
+
+                  {pagina}
+
+                </Button>
+
+              )
+            )}
+
+            {/* ========================================
+                PRÓXIMA PÁGINA
+                ======================================== */}
 
             <Button
               type="button"
+
               variante="suave"
+
               tamanho="sm"
+
               onClick={() =>
                 setPaginaAtual(
                   Math.min(
                     totalPaginas,
+
                     paginaExibida + 1
                   )
                 )
               }
+
               disabled={
                 !dadosCarregados ||
-                paginaExibida === totalPaginas
+
+                paginaExibida ===
+                  totalPaginas
               }
+
               aria-label="Próxima página"
+
               className="min-w-8 !px-2 !py-1 text-base"
             >
+
               ›
+
             </Button>
 
           </div>
 
-          {/* ======================================
-              CONTADOR DE REGISTROS
-              ====================================== */}
+          {/* ==========================================
+              CONTADOR TOTAL DE REGISTROS
+              ========================================== */}
 
           <p
             className="text-sm font-semibold text-preto"
+
             aria-live="polite"
           >
 
@@ -1371,13 +2023,17 @@ function ConsultaEstoque() {
                 <>
 
                   {linhas.length === 0
+
                     ? 0
+
                     : inicio + 1}
 
                   {" - "}
 
                   {Math.min(
-                    inicio + ITENS_POR_PAGINA,
+                    inicio +
+                    ITENS_POR_PAGINA,
+
                     linhas.length
                   )}
 
@@ -1405,22 +2061,42 @@ function ConsultaEstoque() {
 
         </div>
 
-        {/* ========================================
+        {/* ============================================
             BOTÃO VOLTAR AO DASHBOARD
-            ======================================== */}
+            ============================================ */}
 
         <div className="mt-14 flex justify-end">
 
           <ButtonLink
             href="/admin/estoque"
+
             variante="voltar"
+
             tamanho="md"
+
             className="min-w-32"
           >
+
             Voltar
+
           </ButtonLink>
 
         </div>
+
+        {/* ============================================
+            IDENTIFICAÇÃO GERAL DO AMBIENTE
+            ============================================ */}
+
+        {USAR_DEMONSTRACAO && (
+
+          <footer className="mt-10 text-xs text-gray-600">
+
+            Ambiente acadêmico — listagem com dados de exemplo
+            e cadastrados. Não destinado ao uso clínico.
+
+          </footer>
+
+        )}
 
       </main>
 
@@ -1429,15 +2105,15 @@ function ConsultaEstoque() {
 }
 
 // ======================================================
-// MS2 - ESTOQUE
-// Suspense necessário para a exportação estática
-// da página que utiliza useSearchParams.
+// SUSPENSE NECESSÁRIO PARA EXPORTAÇÃO ESTÁTICA
 // ======================================================
 
 export default function ConsultaEstoquePage() {
   return (
     <Suspense fallback={null}>
+
       <ConsultaEstoque />
+
     </Suspense>
   );
 }

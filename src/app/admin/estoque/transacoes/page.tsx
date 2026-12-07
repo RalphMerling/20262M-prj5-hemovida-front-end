@@ -21,16 +21,25 @@ import {
 
 // ======================================================
 // MS2 - ESTOQUE
-// Componentes compartilhados da Bia
+// COMPONENTES COMPARTILHADOS
 // ======================================================
 
 import { MENU_ESTOQUE } from "@/auth/menus";
-import { lerSessao, CARGO_POR_PERFIL } from "@/auth/sessao";
+
+import {
+  lerSessao,
+  CARGO_POR_PERFIL,
+} from "@/auth/sessao";
+
 import { Sidebar } from "@/components/layout/Sidebar";
-import { Button, ButtonLink } from "@/components/ui/Button";
+
+import {
+  Button,
+  ButtonLink,
+} from "@/components/ui/Button";
 
 // ======================================================
-// Configuração compartilhada da API
+// CONFIGURAÇÃO COMPARTILHADA DA API
 // ======================================================
 
 import {
@@ -39,7 +48,7 @@ import {
 } from "@/services/api";
 
 // ======================================================
-// Serviços de comunicação com a API real
+// SERVIÇOS DE COMUNICAÇÃO COM A API
 // ======================================================
 
 import {
@@ -48,10 +57,12 @@ import {
   STATUS_TRANSACAO,
 } from "@/services/transacoesService";
 
-import type { TransacaoApi } from "@/services/estoqueService";
+import type {
+  TransacaoApi,
+} from "@/services/estoqueService";
 
 // ======================================================
-// Base compartilhada de bolsas simuladas
+// BASE COMPARTILHADA DE BOLSAS
 // ======================================================
 
 import {
@@ -61,7 +72,7 @@ import {
 } from "@/data/estoque/bolsas";
 
 // ======================================================
-// Base compartilhada de transações simuladas
+// BASE COMPARTILHADA DE TRANSAÇÕES
 // ======================================================
 
 import {
@@ -73,8 +84,25 @@ import {
 } from "@/data/estoque/transacoes";
 
 // ======================================================
-// CONFIGURAÇÃO DA PAGINAÇÃO
+// BASE COMPLEMENTAR DO MS2
 // ======================================================
+
+import {
+  USAR_DADOS_DEMONSTRACAO_MS2,
+  obterTransacoesDemonstracao,
+} from "@/data/estoque/demonstracao";
+
+// ======================================================
+// CONFIGURAÇÃO INTERNA
+// ======================================================
+
+const USAR_DEMONSTRACAO =
+  !USAR_MOCK &&
+  USAR_DADOS_DEMONSTRACAO_MS2;
+
+const POSSUI_BASE_COMPLEMENTAR =
+  USAR_MOCK ||
+  USAR_DEMONSTRACAO;
 
 const ITENS_POR_PAGINA = 8;
 
@@ -87,6 +115,11 @@ type StatusConsulta =
   | "Ativa"
   | "Inativa"
   | "Não informado";
+
+type OrigemTransacao =
+  | "mock"
+  | "demonstracao"
+  | "api";
 
 type EstadoConsultaApi =
   | {
@@ -109,6 +142,7 @@ type FiltrosConsulta = {
 };
 
 type LinhaTransacao = {
+  origem: OrigemTransacao;
   id: string;
   data: string;
   tipo: string;
@@ -139,10 +173,14 @@ const STATUS_API = [
   "Ativa",
   "Inativa",
   "Cancelada",
+  "Não informado",
 ];
 
 // ======================================================
 // IDENTIFICAÇÃO DO NAVEGADOR
+//
+// Evita acessar recursos exclusivos do navegador
+// durante a exportação estática do Next.js.
 // ======================================================
 
 function inscreverNavegador() {
@@ -162,12 +200,12 @@ function obterSnapshotServidor() {
 }
 
 // ======================================================
-// MONITORAR ALTERAÇÕES NAS TRANSAÇÕES SIMULADAS
-//
-// Utilizado exclusivamente no modo mock.
+// MONITORAR ALTERAÇÕES NAS TRANSAÇÕES LOCAIS
 // ======================================================
 
-function inscreverTransacoes(atualizar: () => void) {
+function inscreverTransacoes(
+  atualizar: () => void
+) {
   if (!USAR_MOCK) {
     return () => {};
   }
@@ -189,7 +227,9 @@ function inscreverTransacoes(atualizar: () => void) {
 // NORMALIZAÇÃO DE TEXTO
 // ======================================================
 
-function normalizarTexto(valor: string): string {
+function normalizarTexto(
+  valor: string
+): string {
   return valor
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
@@ -201,7 +241,9 @@ function normalizarTexto(valor: string): string {
 // FORMATAÇÃO DO MÊS
 // ======================================================
 
-function formatarMes(mes: string): string {
+function formatarMes(
+  mes: string
+): string {
   const [ano, numeroMes] =
     mes.split("-").map(Number);
 
@@ -220,14 +262,26 @@ function formatarMes(mes: string): string {
     "dezembro",
   ];
 
+  if (
+    !ano ||
+    numeroMes < 1 ||
+    numeroMes > 12
+  ) {
+    return "—";
+  }
+
   return `${nomesMeses[numeroMes - 1]} de ${ano}`;
 }
 
 // ======================================================
 // CORES DOS STATUS
+//
+// Preserva o Design System do projeto.
 // ======================================================
 
-function corStatus(status: StatusConsulta): string {
+function corStatus(
+  status: StatusConsulta
+): string {
   switch (status) {
     case "Entregue":
     case "Ativa":
@@ -246,10 +300,10 @@ function corStatus(status: StatusConsulta): string {
 }
 
 // ======================================================
-// IDENTIFICAR STATUS DA TRANSAÇÃO REAL
+// IDENTIFICAR STATUS DA TRANSAÇÃO
 //
-// Uma transação ativa não representa necessariamente
-// uma entrega concluída.
+// Uma transação ativa não representa
+// necessariamente uma entrega concluída.
 // ======================================================
 
 function obterStatusTransacaoApi(
@@ -277,7 +331,7 @@ function obterStatusTransacaoApi(
 }
 
 // ======================================================
-// OBTER TIPO DA TRANSAÇÃO REAL
+// OBTER TIPO DA TRANSAÇÃO
 // ======================================================
 
 function obterTipoTransacaoApi(
@@ -290,13 +344,17 @@ function obterTipoTransacaoApi(
 }
 
 // ======================================================
-// CONVERTER TRANSAÇÃO SIMULADA PARA APRESENTAÇÃO
+// CONVERTER TRANSAÇÃO LOCAL PARA APRESENTAÇÃO
 //
 // Considera todas as bolsas vinculadas.
+//
+// A origem é utilizada internamente para controlar
+// a navegação e as operações permitidas.
 // ======================================================
 
-function converterTransacaoMock(
-  transacao: Transacao
+function converterTransacaoLocal(
+  transacao: Transacao,
+  origem: "mock" | "demonstracao"
 ): LinhaTransacao {
   const idsBolsas = Array.from(
     new Set(
@@ -314,10 +372,22 @@ function converterTransacaoMock(
     )
   );
 
+  const idCodificado =
+    encodeURIComponent(transacao.id);
+
+  const href =
+    origem === "demonstracao"
+      ? `/admin/estoque/transacoes/detalhe?id=${idCodificado}&origem=demonstracao`
+      : `/admin/estoque/transacoes/detalhe?id=${idCodificado}`;
+
   return {
+    origem,
+
     id: transacao.id,
 
-    data: formatarData(transacao.data),
+    data: formatarData(
+      transacao.data
+    ),
 
     tipo: transacao.tipo,
 
@@ -333,109 +403,197 @@ function converterTransacaoMock(
 
     status: transacao.status,
 
-    href: `/admin/estoque/transacoes/detalhe?id=${encodeURIComponent(
-      transacao.id
-    )}`,
+    href,
   };
 }
 
 // ======================================================
-// CONVERTER TRANSAÇÃO REAL PARA APRESENTAÇÃO
+// CONVERTER TRANSAÇÃO RETORNADA PELA API
 //
-// Informações indisponíveis são representadas por "—".
+// Informações ausentes são representadas por "—".
 //
 // Os itens vinculados são consultados na página
 // de detalhes da transação.
-//
-// Não utiliza informações fictícias.
 // ======================================================
 
 function converterTransacaoApi(
   transacao: TransacaoApi
 ): LinhaTransacao {
   return {
-    id: String(transacao.transacao_id),
+    origem: "api",
+
+    id: String(
+      transacao.transacao_id
+    ),
 
     data: "—",
 
-    tipo: obterTipoTransacaoApi(transacao),
+    tipo: obterTipoTransacaoApi(
+      transacao
+    ),
 
     bolsa: "Consultar itens",
 
     tipoSanguineo: "—",
 
-    status: obterStatusTransacaoApi(transacao),
+    status: obterStatusTransacaoApi(
+      transacao
+    ),
 
     solicitacao:
       transacao.solicitacao_id !== null
         ? String(transacao.solicitacao_id)
         : "—",
 
-    href: `/admin/estoque/transacoes/detalhe?id=${encodeURIComponent(
-      String(transacao.transacao_id)
-    )}`,
+    href:
+      `/admin/estoque/transacoes/detalhe?id=${encodeURIComponent(
+        String(transacao.transacao_id)
+      )}`,
   };
 }
 
 // ======================================================
-// PESQUISAR TRANSAÇÕES REAIS
+// PESQUISAR TRANSAÇÕES DA API
 //
 // Pesquisa por:
-// - ID da transação.
-// - ID da solicitação.
-// - Tipo da transação.
-// - Status.
 //
-// IDs e status conhecidos utilizam comparação exata.
+// - ID da transação;
+// - ID da solicitação;
+// - Tipo da transação;
+// - Status.
 // ======================================================
 
 function pesquisarTransacoesApi(
   registros: readonly TransacaoApi[],
   busca: string
 ): TransacaoApi[] {
-  const termo = normalizarTexto(busca);
+  const termo =
+    normalizarTexto(busca);
 
   if (!termo) {
     return [...registros];
   }
 
-  const pesquisaNumerica = /^\d+$/.test(termo);
+  const pesquisaNumerica =
+    /^\d+$/.test(termo);
 
-  return registros.filter((transacao) => {
-    if (pesquisaNumerica) {
-      return (
-        String(transacao.transacao_id) === termo ||
-        (
-          transacao.solicitacao_id !== null &&
-          String(transacao.solicitacao_id) === termo
+  const statusConhecidos = [
+    ...STATUS_API,
+    ...STATUS_MOCK,
+  ].map(normalizarTexto);
+
+  return registros.filter(
+    (transacao) => {
+      if (pesquisaNumerica) {
+        return (
+          String(
+            transacao.transacao_id
+          ) === termo ||
+
+          (
+            transacao.solicitacao_id !== null &&
+
+            String(
+              transacao.solicitacao_id
+            ) === termo
+          )
+        );
+      }
+
+      const tipo = normalizarTexto(
+        obterTipoTransacaoApi(
+          transacao
         )
       );
+
+      const status = normalizarTexto(
+        obterStatusTransacaoApi(
+          transacao
+        )
+      );
+
+      if (
+        statusConhecidos.includes(termo)
+      ) {
+        return status === termo;
+      }
+
+      return (
+        tipo.includes(termo) ||
+        status.includes(termo)
+      );
     }
-
-    const tipo = normalizarTexto(
-      obterTipoTransacaoApi(transacao)
-    );
-
-    const status = normalizarTexto(
-      obterStatusTransacaoApi(transacao)
-    );
-
-    const statusConhecidos =
-      STATUS_API.map(normalizarTexto);
-
-    if (statusConhecidos.includes(termo)) {
-      return status === termo;
-    }
-
-    return (
-      tipo.includes(termo) ||
-      status.includes(termo)
-    );
-  });
+  );
 }
 
 // ======================================================
-// INTERPRETAR FILTROS ENVIADOS PELO DASHBOARD
+// PESQUISAR TRANSAÇÕES LOCAIS
+//
+// Preserva a pesquisa original.
+//
+// Utiliza comparação exata para tipos sanguíneos
+// e status conhecidos.
+// ======================================================
+
+function pesquisarTransacoesLocais(
+  registros: Transacao[],
+  busca: string
+): Transacao[] {
+  const termo =
+    normalizarTexto(busca);
+
+  if (!termo) {
+    return [...registros];
+  }
+
+  // PESQUISA EXATA POR TIPO SANGUÍNEO
+
+  if (
+    /^(ab|a|b|o)[+-]$/.test(termo)
+  ) {
+    return registros.filter(
+      (transacao) =>
+        normalizarTexto(
+          transacao.tipoSanguineo
+        ) === termo ||
+
+        transacao.bolsas.some(
+          (bolsa) =>
+            normalizarTexto(
+              bolsa.tipoSanguineo
+            ) === termo
+        )
+    );
+  }
+
+  // PESQUISA EXATA POR STATUS
+
+  const statusConhecidos = [
+    ...STATUS_MOCK,
+    ...STATUS_API,
+  ].map(normalizarTexto);
+
+  if (
+    statusConhecidos.includes(termo)
+  ) {
+    return registros.filter(
+      (transacao) =>
+        normalizarTexto(
+          transacao.status
+        ) === termo
+    );
+  }
+
+  // PESQUISA ORIGINAL
+
+  return pesquisarTransacoes(
+    registros,
+    busca
+  );
+}
+
+// ======================================================
+// INTERPRETAR TIPO RECEBIDO PELO DASHBOARD
 // ======================================================
 
 function obterTipoInicial(
@@ -456,10 +614,16 @@ function obterTipoInicial(
   }
 }
 
+// ======================================================
+// INTERPRETAR STATUS RECEBIDO PELO DASHBOARD
+// ======================================================
+
 function obterStatusInicial(
   status: string | null
 ): string {
-  switch (normalizarTexto(status ?? "")) {
+  switch (
+    normalizarTexto(status ?? "")
+  ) {
     case "entregue":
       return "Entregue";
 
@@ -475,29 +639,67 @@ function obterStatusInicial(
     case "inativa":
       return "Inativa";
 
+    case "nao informado":
+      return "Não informado";
+
     default:
       return "Todos";
   }
 }
 
 // ======================================================
+// CABEÇALHO DA TABELA
+// ======================================================
+
+function CabecalhoTabela() {
+  return (
+    <thead className="bg-[#D1E1F1] text-azul-1">
+
+      <tr>
+
+        <th className="px-3 py-3">
+          ID da Transação
+        </th>
+
+        <th className="px-3 py-3">
+          Data
+        </th>
+
+        <th className="px-3 py-3">
+          Tipo de Transação
+        </th>
+
+        <th className="px-3 py-3">
+          ID da Bolsa
+        </th>
+
+        <th className="px-3 py-3">
+          Tipo Sanguíneo
+        </th>
+
+        {!USAR_MOCK && (
+          <th className="px-3 py-3">
+            ID da Solicitação
+          </th>
+        )}
+
+        <th className="px-3 py-3">
+          Status
+        </th>
+
+        <th className="px-3 py-3">
+          Detalhes
+        </th>
+
+      </tr>
+
+    </thead>
+  );
+}
+
+// ======================================================
 // MS2 - ESTOQUE
 // CONSULTA DE TRANSAÇÕES
-//
-// MODO MOCK:
-// Utiliza a base compartilhada de transações.
-//
-// MODO REAL:
-// Consulta automaticamente GET /transacoes.
-//
-// A integração acontece de forma transparente.
-//
-// A interface não apresenta:
-// - Informações técnicas sobre API.
-// - Identificação da origem dos dados.
-// - Botão Atualizar dados.
-// - Mensagens de sucesso das consultas.
-// - Informações técnicas sobre autenticação.
 // ======================================================
 
 function ConsultaTransacoes({
@@ -524,9 +726,10 @@ function ConsultaTransacoes({
     estaNoServidor
   );
 
-  const sessao = noNavegador
-    ? lerSessao()
-    : null;
+  const sessao =
+    noNavegador
+      ? lerSessao()
+      : null;
 
   const possuiSessao =
     Boolean(sessao?.token);
@@ -540,9 +743,7 @@ function ConsultaTransacoes({
   };
 
   // ====================================================
-  // REDIRECIONAMENTO AUTOMÁTICO PARA LOGIN
-  //
-  // Preserva o basePath /hemovida em produção.
+  // REDIRECIONAR AUTOMATICAMENTE PARA LOGIN
   // ====================================================
 
   useEffect(() => {
@@ -595,10 +796,10 @@ function ConsultaTransacoes({
   //
   // GET /transacoes
   //
-  // O token JWT é incluído automaticamente pelo
-  // serviço compartilhado api.ts.
+  // Utiliza a autenticação JWT configurada
+  // no serviço compartilhado api.ts.
   //
-  // Não depende de botão de atualização manual.
+  // Não substitui falhas da API por dados locais.
   // ====================================================
 
   useEffect(() => {
@@ -639,6 +840,7 @@ function ConsultaTransacoes({
           erro.status === 401
         ) {
           router.replace("/admin/login");
+
           return;
         }
 
@@ -650,6 +852,7 @@ function ConsultaTransacoes({
         ) {
           setEstadoApi({
             status: "erro",
+
             mensagem:
               "Você não possui permissão para consultar as transações.",
           });
@@ -661,6 +864,7 @@ function ConsultaTransacoes({
 
         setEstadoApi({
           status: "erro",
+
           mensagem:
             "Não foi possível carregar as transações. Atualize a página para tentar novamente.",
         });
@@ -680,24 +884,27 @@ function ConsultaTransacoes({
   ]);
 
   // ====================================================
-  // OBTER TRANSAÇÕES SIMULADAS
-  //
-  // Não acessa a base simulada no modo real.
+  // OBTER TRANSAÇÕES DO MOCK LOCAL
   // ====================================================
 
   const obterSnapshotTransacoes = useCallback(() => {
-    if (!USAR_MOCK || !dataReferencia) {
+    if (
+      !USAR_MOCK ||
+      !dataReferencia
+    ) {
       return "";
     }
 
     return JSON.stringify(
-      obterTransacoes(dataReferencia)
+      obterTransacoes(
+        dataReferencia
+      )
     );
 
   }, [dataReferencia]);
 
   // ====================================================
-  // MONITORAR ALTERAÇÕES NAS TRANSAÇÕES SIMULADAS
+  // MONITORAR ALTERAÇÕES NO MOCK LOCAL
   // ====================================================
 
   const snapshotTransacoes = useSyncExternalStore(
@@ -707,11 +914,14 @@ function ConsultaTransacoes({
   );
 
   // ====================================================
-  // CONVERTER SNAPSHOT EM TRANSAÇÕES
+  // CONVERTER SNAPSHOT
   // ====================================================
 
   const transacoesMock = useMemo<Transacao[]>(() => {
-    if (!snapshotTransacoes) {
+    if (
+      !USAR_MOCK ||
+      !snapshotTransacoes
+    ) {
       return [];
     }
 
@@ -722,16 +932,66 @@ function ConsultaTransacoes({
   }, [snapshotTransacoes]);
 
   // ====================================================
+  // OBTER BASE COMPLEMENTAR CENTRALIZADA
+  //
+  // Utiliza a mesma base das demais telas do MS2.
+  //
+  // Não realiza gravações no banco de dados.
+  // ====================================================
+
+  const transacoesDemonstracao = useMemo<Transacao[]>(() => {
+    if (
+      !USAR_DEMONSTRACAO ||
+      !dataReferencia ||
+      !possuiSessao
+    ) {
+      return [];
+    }
+
+    return obterTransacoesDemonstracao(
+      dataReferencia
+    );
+
+  }, [
+    dataReferencia,
+    possuiSessao,
+  ]);
+
+  // ====================================================
+  // SELECIONAR BASE LOCAL
+  // ====================================================
+
+  const transacoesLocais =
+    USAR_MOCK
+      ? transacoesMock
+      : transacoesDemonstracao;
+
+  // ====================================================
   // VERIFICAR CARREGAMENTO DOS DADOS
   // ====================================================
 
-  const dadosCarregados = USAR_MOCK
-    ? Boolean(
-        dataReferencia &&
-        snapshotTransacoes
-      )
-    : possuiSessao &&
-      estadoApi.status === "sucesso";
+  const dadosMockCarregados =
+    Boolean(
+      dataReferencia &&
+      snapshotTransacoes
+    );
+
+  const dadosApiCarregados =
+    possuiSessao &&
+    estadoApi.status === "sucesso";
+
+  const dadosCarregados =
+    USAR_MOCK
+      ? dadosMockCarregados
+      : dadosApiCarregados &&
+        (
+          !USAR_DEMONSTRACAO ||
+          Boolean(dataReferencia)
+        );
+
+  // ====================================================
+  // IDENTIFICAR ERRO NA API
+  // ====================================================
 
   const erroApi =
     !USAR_MOCK &&
@@ -741,20 +1001,17 @@ function ConsultaTransacoes({
 
   // ====================================================
   // VERIFICAR FILTROS INDISPONÍVEIS
-  //
-  // Não aplica filtros baseados em informações
-  // que não estão disponíveis.
   // ====================================================
 
   const filtroDataIndisponivel =
-    !USAR_MOCK &&
+    !POSSUI_BASE_COMPLEMENTAR &&
     Boolean(
       dataSelecionada ||
       mesSelecionado
     );
 
   const filtroStatusIndisponivel =
-    !USAR_MOCK &&
+    !POSSUI_BASE_COMPLEMENTAR &&
     (
       statusSelecionado === "Entregue" ||
       statusSelecionado === "Pendente"
@@ -765,46 +1022,58 @@ function ConsultaTransacoes({
     filtroStatusIndisponivel;
 
   // ====================================================
-  // FILTRAR TRANSAÇÕES SIMULADAS
+  // FILTRAR TRANSAÇÕES LOCAIS
+  //
+  // Pesquisa + tipo + data + mês + status.
   // ====================================================
 
-  const transacoesMockFiltradas = useMemo(() => {
-    if (!USAR_MOCK) {
+  const transacoesLocaisFiltradas = useMemo(() => {
+    if (!POSSUI_BASE_COMPLEMENTAR) {
       return [];
     }
 
-    const registros = pesquisarTransacoes(
-      transacoesMock,
-      busca
+    const registros =
+      pesquisarTransacoesLocais(
+        transacoesLocais,
+        busca
+      );
+
+    return registros.filter(
+      (transacao) => {
+        const atendeTipo =
+          tipoSelecionado === "Todas" ||
+
+          normalizarTexto(
+            transacao.tipo
+          ) ===
+
+          normalizarTexto(
+            tipoSelecionado
+          );
+
+        const atendeData =
+          !dataSelecionada ||
+          transacao.data === dataSelecionada;
+
+        const atendeMes =
+          !mesSelecionado ||
+          transacao.data.slice(0, 7) === mesSelecionado;
+
+        const atendeStatus =
+          statusSelecionado === "Todos" ||
+          transacao.status === statusSelecionado;
+
+        return (
+          atendeTipo &&
+          atendeData &&
+          atendeMes &&
+          atendeStatus
+        );
+      }
     );
 
-    return registros.filter((transacao) => {
-      const atendeTipo =
-        tipoSelecionado === "Todas" ||
-        transacao.tipo === tipoSelecionado;
-
-      const atendeData =
-        !dataSelecionada ||
-        transacao.data === dataSelecionada;
-
-      const atendeMes =
-        !mesSelecionado ||
-        transacao.data.slice(0, 7) === mesSelecionado;
-
-      const atendeStatus =
-        statusSelecionado === "Todos" ||
-        transacao.status === statusSelecionado;
-
-      return (
-        atendeTipo &&
-        atendeData &&
-        atendeMes &&
-        atendeStatus
-      );
-    });
-
   }, [
-    transacoesMock,
+    transacoesLocais,
     busca,
     tipoSelecionado,
     dataSelecionada,
@@ -813,12 +1082,13 @@ function ConsultaTransacoes({
   ]);
 
   // ====================================================
-  // OBTER REGISTROS REAIS
+  // OBTER REGISTROS RETORNADOS PELA API
   // ====================================================
 
-  const transacoesReais = useMemo(() => {
+  const transacoesReais = useMemo<TransacaoApi[]>(() => {
     if (
       USAR_MOCK ||
+      !possuiSessao ||
       estadoApi.status !== "sucesso"
     ) {
       return [];
@@ -826,18 +1096,28 @@ function ConsultaTransacoes({
 
     return estadoApi.registros;
 
-  }, [estadoApi]);
+  }, [
+    estadoApi,
+    possuiSessao,
+  ]);
 
   // ====================================================
   // TIPOS DE TRANSAÇÕES DISPONÍVEIS
   // ====================================================
 
   const tiposDisponiveis = useMemo(() => {
-    const tipos = USAR_MOCK
-      ? [...TIPOS_TRANSACAO_MOCK]
-      : transacoesReais.map(
+    const tipos =
+      POSSUI_BASE_COMPLEMENTAR
+        ? [...TIPOS_TRANSACAO_MOCK]
+        : [];
+
+    if (!USAR_MOCK) {
+      tipos.push(
+        ...transacoesReais.map(
           obterTipoTransacaoApi
-        );
+        )
+      );
+    }
 
     if (
       tipoSelecionado !== "Todas" &&
@@ -846,10 +1126,15 @@ function ConsultaTransacoes({
       tipos.push(tipoSelecionado);
     }
 
-    return Array.from(new Set(tipos))
-      .filter((tipo) => tipo !== "Todas")
-      .sort((a, b) =>
-        a.localeCompare(b, "pt-BR")
+    return Array.from(
+      new Set(tipos)
+    )
+      .filter(
+        (tipo) => tipo !== "Todas"
+      )
+      .sort(
+        (a, b) =>
+          a.localeCompare(b, "pt-BR")
       );
 
   }, [
@@ -859,12 +1144,19 @@ function ConsultaTransacoes({
 
   // ====================================================
   // STATUS DISPONÍVEIS
+  //
+  // Preserva o significado original dos status.
   // ====================================================
 
   const statusDisponiveis = useMemo(() => {
-    const status = USAR_MOCK
-      ? [...STATUS_MOCK]
-      : [...STATUS_API];
+    const status =
+      POSSUI_BASE_COMPLEMENTAR
+        ? [...STATUS_MOCK]
+        : [];
+
+    if (!USAR_MOCK) {
+      status.push(...STATUS_API);
+    }
 
     if (
       statusSelecionado !== "Todos" &&
@@ -873,46 +1165,72 @@ function ConsultaTransacoes({
       status.push(statusSelecionado);
     }
 
-    return status;
+    return Array.from(
+      new Set(status)
+    );
 
   }, [statusSelecionado]);
 
   // ====================================================
-  // FILTRAR TRANSAÇÕES REAIS
+  // VERIFICAR FILTROS QUE DEPENDEM DE DATA
   //
-  // Pesquisa + tipo + status.
+  // Transações sem data conhecida não são incluídas
+  // nas consultas por dia ou mês.
+  // ====================================================
+
+  const filtroPossuiData =
+    Boolean(
+      dataSelecionada ||
+      mesSelecionado
+    );
+
+  // ====================================================
+  // FILTRAR TRANSAÇÕES DA API
   // ====================================================
 
   const transacoesReaisFiltradas = useMemo(() => {
     if (
       USAR_MOCK ||
-      filtroIndisponivel
+      filtroIndisponivel ||
+      filtroPossuiData
     ) {
       return [];
     }
 
-    const registros = pesquisarTransacoesApi(
-      transacoesReais,
-      busca
-    );
-
-    return registros.filter((transacao) => {
-      const atendeTipo =
-        tipoSelecionado === "Todas" ||
-        normalizarTexto(
-          obterTipoTransacaoApi(transacao)
-        ) === normalizarTexto(tipoSelecionado);
-
-      const atendeStatus =
-        statusSelecionado === "Todos" ||
-        obterStatusTransacaoApi(transacao) ===
-          statusSelecionado;
-
-      return (
-        atendeTipo &&
-        atendeStatus
+    const registros =
+      pesquisarTransacoesApi(
+        transacoesReais,
+        busca
       );
-    });
+
+    return registros.filter(
+      (transacao) => {
+        const atendeTipo =
+          tipoSelecionado === "Todas" ||
+
+          normalizarTexto(
+            obterTipoTransacaoApi(
+              transacao
+            )
+          ) ===
+
+          normalizarTexto(
+            tipoSelecionado
+          );
+
+        const atendeStatus =
+          statusSelecionado === "Todos" ||
+
+          obterStatusTransacaoApi(
+            transacao
+          ) === statusSelecionado;
+
+        return (
+          atendeTipo &&
+          atendeStatus
+        );
+      }
+    );
 
   }, [
     transacoesReais,
@@ -920,10 +1238,16 @@ function ConsultaTransacoes({
     tipoSelecionado,
     statusSelecionado,
     filtroIndisponivel,
+    filtroPossuiData,
   ]);
 
   // ====================================================
   // CONVERTER REGISTROS PARA APRESENTAÇÃO
+  //
+  // Os registros cadastrados são apresentados primeiro.
+  //
+  // Os identificadores e as rotas de acesso permanecem
+  // separados internamente.
   // ====================================================
 
   const linhas = useMemo<LinhaTransacao[]>(() => {
@@ -932,18 +1256,39 @@ function ConsultaTransacoes({
     }
 
     if (USAR_MOCK) {
-      return transacoesMockFiltradas.map(
-        converterTransacaoMock
+      return transacoesLocaisFiltradas.map(
+        (transacao) =>
+          converterTransacaoLocal(
+            transacao,
+            "mock"
+          )
       );
     }
 
-    return transacoesReaisFiltradas.map(
-      converterTransacaoApi
-    );
+    const linhasReais =
+      transacoesReaisFiltradas.map(
+        converterTransacaoApi
+      );
+
+    const linhasComplementares =
+      USAR_DEMONSTRACAO
+        ? transacoesLocaisFiltradas.map(
+            (transacao) =>
+              converterTransacaoLocal(
+                transacao,
+                "demonstracao"
+              )
+          )
+        : [];
+
+    return [
+      ...linhasReais,
+      ...linhasComplementares,
+    ];
 
   }, [
     dadosCarregados,
-    transacoesMockFiltradas,
+    transacoesLocaisFiltradas,
     transacoesReaisFiltradas,
   ]);
 
@@ -953,8 +1298,10 @@ function ConsultaTransacoes({
 
   const totalPaginas = Math.max(
     1,
+
     Math.ceil(
-      linhas.length / ITENS_POR_PAGINA
+      linhas.length /
+      ITENS_POR_PAGINA
     )
   );
 
@@ -967,26 +1314,44 @@ function ConsultaTransacoes({
     (paginaExibida - 1) *
     ITENS_POR_PAGINA;
 
-  const linhasPagina = linhas.slice(
-    inicio,
-    inicio + ITENS_POR_PAGINA
-  );
+  const linhasPagina =
+    linhas.slice(
+      inicio,
+      inicio + ITENS_POR_PAGINA
+    );
 
   // ====================================================
-  // ATUALIZAR FILTROS
+  // ATUALIZAR PESQUISA
   // ====================================================
 
-  function atualizarBusca(valor: string) {
+  function atualizarBusca(
+    valor: string
+  ) {
     setBusca(valor);
     setPaginaAtual(1);
   }
 
-  function atualizarTipo(valor: string) {
+  // ====================================================
+  // ATUALIZAR TIPO DE TRANSAÇÃO
+  // ====================================================
+
+  function atualizarTipo(
+    valor: string
+  ) {
     setTipoSelecionado(valor);
     setPaginaAtual(1);
   }
 
-  function atualizarData(valor: string) {
+  // ====================================================
+  // ATUALIZAR DATA
+  //
+  // Ao selecionar uma data específica, remove
+  // o filtro mensal anterior.
+  // ====================================================
+
+  function atualizarData(
+    valor: string
+  ) {
     setDataSelecionada(valor);
 
     if (valor) {
@@ -996,7 +1361,13 @@ function ConsultaTransacoes({
     setPaginaAtual(1);
   }
 
-  function atualizarStatus(valor: string) {
+  // ====================================================
+  // ATUALIZAR STATUS
+  // ====================================================
+
+  function atualizarStatus(
+    valor: string
+  ) {
     setStatusSelecionado(valor);
     setPaginaAtual(1);
   }
@@ -1004,9 +1375,7 @@ function ConsultaTransacoes({
   // ====================================================
   // LIMPAR TODOS OS FILTROS
   //
-  // Remove os parâmetros enviados pelo Dashboard.
-  //
-  // Preserva o prefixo /hemovida em produção.
+  // Preserva o prefixo /hemovida no Senac.
   // ====================================================
 
   function limparFiltros() {
@@ -1030,8 +1399,8 @@ function ConsultaTransacoes({
       null,
       "",
       url.pathname +
-        url.search +
-        url.hash
+      url.search +
+      url.hash
     );
   }
 
@@ -1046,18 +1415,25 @@ function ConsultaTransacoes({
     tipoSelecionado !== "Todas" ||
     statusSelecionado !== "Todos";
 
+  // ====================================================
+  // QUANTIDADE DE COLUNAS DA TABELA
+  // ====================================================
+
   const quantidadeColunas =
     USAR_MOCK ? 7 : 8;
 
   // ====================================================
-  // PROTEGER A INTERFACE DURANTE O REDIRECIONAMENTO
+  // PROTEGER INTERFACE DURANTE REDIRECIONAMENTO
   //
   // Todos os hooks são executados antes deste retorno.
   // ====================================================
 
   if (
     !USAR_MOCK &&
-    (!noNavegador || !possuiSessao)
+    (
+      !noNavegador ||
+      !possuiSessao
+    )
   ) {
     return null;
   }
@@ -1069,7 +1445,7 @@ function ConsultaTransacoes({
   return (
     <div className="flex min-h-screen bg-cinza-azulado">
 
-      {/* SIDEBAR COMPARTILHADA DA BIA */}
+      {/* SIDEBAR COMPARTILHADA */}
 
       <Sidebar
         itens={MENU_ESTOQUE}
@@ -1080,9 +1456,9 @@ function ConsultaTransacoes({
 
       <main className="min-w-0 flex-1 px-10 py-12">
 
-        {/* ========================================
+        {/* ============================================
             BARRA DE PESQUISA
-            ======================================== */}
+            ============================================ */}
 
         <form
           role="search"
@@ -1095,14 +1471,16 @@ function ConsultaTransacoes({
           <input
             type="search"
             placeholder={
-              USAR_MOCK
+              POSSUI_BASE_COMPLEMENTAR
                 ? "Buscar transação"
                 : "Buscar por ID da transação, solicitação, tipo ou status"
             }
             aria-label="Buscar transação"
             value={busca}
             onChange={(evento) =>
-              atualizarBusca(evento.target.value)
+              atualizarBusca(
+                evento.target.value
+              )
             }
             className="w-full px-4 py-3 text-preto outline-none placeholder:text-preto/50"
           />
@@ -1122,11 +1500,9 @@ function ConsultaTransacoes({
 
         </form>
 
-        {/* ========================================
+        {/* ============================================
             TÍTULO E BOTÕES
-
-            Não apresenta botão de atualização manual.
-            ======================================== */}
+            ============================================ */}
 
         <div className="mb-8 flex items-center justify-between gap-5">
 
@@ -1136,7 +1512,7 @@ function ConsultaTransacoes({
 
           <div className="flex items-center gap-4">
 
-            {/* BOTÃO NOVA TRANSAÇÃO */}
+            {/* NOVA TRANSAÇÃO */}
 
             <ButtonLink
               href="/admin/estoque/transacoes/nova"
@@ -1147,9 +1523,9 @@ function ConsultaTransacoes({
               + Nova transação
             </ButtonLink>
 
-            {/* BOTÃO SOLICITAÇÕES */}
+            {/* SOLICITAÇÕES HOSPITALARES */}
 
-            {USAR_MOCK ? (
+            {POSSUI_BASE_COMPLEMENTAR ? (
 
               <ButtonLink
                 href="/admin/estoque/solicitacoes"
@@ -1178,9 +1554,9 @@ function ConsultaTransacoes({
 
         </div>
 
-        {/* ========================================
+        {/* ============================================
             FILTROS DA CONSULTA
-            ======================================== */}
+            ============================================ */}
 
         <div className="mb-8 flex flex-wrap items-end gap-4">
 
@@ -1199,7 +1575,9 @@ function ConsultaTransacoes({
               id="filtro-tipo-transacao"
               value={tipoSelecionado}
               onChange={(evento) =>
-                atualizarTipo(evento.target.value)
+                atualizarTipo(
+                  evento.target.value
+                )
               }
               className="h-11 min-w-52 rounded-md border border-gray-300 bg-card px-3 text-sm text-preto"
             >
@@ -1208,18 +1586,18 @@ function ConsultaTransacoes({
                 Todas
               </option>
 
-              {tiposDisponiveis.map((tipo) => (
-
-                <option
-                  key={tipo}
-                  value={tipo}
-                >
-                  {tipo === "—"
-                    ? "Não informado"
-                    : tipo}
-                </option>
-
-              ))}
+              {tiposDisponiveis.map(
+                (tipo) => (
+                  <option
+                    key={tipo}
+                    value={tipo}
+                  >
+                    {tipo === "—"
+                      ? "Não informado"
+                      : tipo}
+                  </option>
+                )
+              )}
 
             </select>
 
@@ -1240,14 +1618,16 @@ function ConsultaTransacoes({
               id="filtro-data-transacoes"
               type="date"
               value={dataSelecionada}
-              disabled={!USAR_MOCK}
+              disabled={!POSSUI_BASE_COMPLEMENTAR}
               title={
-                USAR_MOCK
+                POSSUI_BASE_COMPLEMENTAR
                   ? "Filtrar por data"
                   : "Filtro temporariamente indisponível"
               }
               onChange={(evento) =>
-                atualizarData(evento.target.value)
+                atualizarData(
+                  evento.target.value
+                )
               }
               className="h-11 rounded-md border border-gray-300 bg-card px-4 text-sm text-preto disabled:cursor-not-allowed disabled:opacity-50"
             />
@@ -1269,7 +1649,9 @@ function ConsultaTransacoes({
               id="filtro-status-transacao"
               value={statusSelecionado}
               onChange={(evento) =>
-                atualizarStatus(evento.target.value)
+                atualizarStatus(
+                  evento.target.value
+                )
               }
               className="h-11 min-w-36 rounded-md border border-gray-300 bg-card px-3 text-sm text-preto"
             >
@@ -1278,20 +1660,20 @@ function ConsultaTransacoes({
                 Todos
               </option>
 
-              {statusDisponiveis.map((status) => (
-
-                <option
-                  key={status}
-                  value={status}
-                  disabled={
-                    !USAR_MOCK &&
-                    !STATUS_API.includes(status)
-                  }
-                >
-                  {status}
-                </option>
-
-              ))}
+              {statusDisponiveis.map(
+                (status) => (
+                  <option
+                    key={status}
+                    value={status}
+                    disabled={
+                      !POSSUI_BASE_COMPLEMENTAR &&
+                      !STATUS_API.includes(status)
+                    }
+                  >
+                    {status}
+                  </option>
+                )
+              )}
 
             </select>
 
@@ -1333,192 +1715,164 @@ function ConsultaTransacoes({
 
         </div>
 
-        {/* ========================================
+        {/* ============================================
             RESUMO DOS RESULTADOS
-            ======================================== */}
+            ============================================ */}
 
         {existemFiltros &&
           dadosCarregados &&
           !filtroIndisponivel && (
 
-          <p
-            className="mb-6 text-sm font-medium text-azul-1"
-            role="status"
-          >
+            <p
+              className="mb-6 text-sm font-medium text-azul-1"
+              role="status"
+            >
 
-            {linhas.length}
+              {linhas.length}
 
-            {" transação(ões) encontrada(s)"}
+              {" transação(ões) encontrada(s)"}
 
-            {tipoSelecionado !== "Todas"
-              ? ` — ${tipoSelecionado}`
-              : ""}
+              {tipoSelecionado !== "Todas"
+                ? ` — ${tipoSelecionado}`
+                : ""}
 
-            {statusSelecionado !== "Todos"
-              ? ` — ${statusSelecionado}`
-              : ""}
+              {statusSelecionado !== "Todos"
+                ? ` — ${statusSelecionado}`
+                : ""}
 
-            {mesSelecionado
-              ? ` — ${formatarMes(mesSelecionado)}`
-              : ""}
+              {mesSelecionado
+                ? ` — ${formatarMes(mesSelecionado)}`
+                : ""}
 
-            {dataSelecionada
-              ? ` — ${formatarData(dataSelecionada)}`
-              : ""}
+              {dataSelecionada
+                ? ` — ${formatarData(dataSelecionada)}`
+                : ""}
 
-          </p>
+            </p>
 
-        )}
+          )}
 
-        {/* ========================================
+        {/* ============================================
+            INFORMAÇÃO SOBRE O FILTRO POR DATA
+            ============================================ */}
+
+        {!USAR_MOCK &&
+          dadosCarregados &&
+          filtroPossuiData &&
+          !filtroIndisponivel &&
+          transacoesReais.length > 0 && (
+
+            <p className="mb-6 text-sm text-gray-600">
+
+              Os registros sem data informada não são
+              incluídos na consulta por período.
+
+            </p>
+
+          )}
+
+        {/* ============================================
             TABELA DE TRANSAÇÕES
-            ======================================== */}
+            ============================================ */}
 
         <div className="overflow-x-auto bg-card">
 
           <table className="w-full border-collapse text-center text-sm">
 
-            {/* CABEÇALHO */}
-
-            <thead className="bg-[#D1E1F1] text-azul-1">
-
-              <tr>
-
-                <th className="px-3 py-3">
-                  ID da Transação
-                </th>
-
-                <th className="px-3 py-3">
-                  Data
-                </th>
-
-                <th className="px-3 py-3">
-                  Tipo de Transação
-                </th>
-
-                <th className="px-3 py-3">
-                  ID da Bolsa
-                </th>
-
-                <th className="px-3 py-3">
-                  Tipo Sanguíneo
-                </th>
-
-                {!USAR_MOCK && (
-
-                  <th className="px-3 py-3">
-                    ID da Solicitação
-                  </th>
-
-                )}
-
-                <th className="px-3 py-3">
-                  Status
-                </th>
-
-                <th className="px-3 py-3">
-                  Detalhes
-                </th>
-
-              </tr>
-
-            </thead>
-
-            {/* REGISTROS */}
+            <CabecalhoTabela />
 
             <tbody>
 
-              {linhasPagina.map((transacao) => (
+              {/* REGISTROS DA TABELA */}
 
-                <tr
-                  key={transacao.id}
-                  className="h-[66px] border-b border-gray-100 text-preto hover:bg-gray-50"
-                >
+              {linhasPagina.map(
+                (transacao) => (
 
-                  {/* ID DA TRANSAÇÃO */}
+                  <tr
+                    key={`${transacao.origem}:${transacao.id}`}
+                    className="h-[66px] border-b border-gray-100 text-preto hover:bg-gray-50"
+                  >
 
-                  <td className="px-3 font-semibold">
-                    {transacao.id}
-                  </td>
+                    {/* ID DA TRANSAÇÃO */}
 
-                  {/* DATA */}
-
-                  <td className="px-3">
-                    {transacao.data}
-                  </td>
-
-                  {/* TIPO DE TRANSAÇÃO */}
-
-                  <td className="px-3 font-medium">
-                    {transacao.tipo}
-                  </td>
-
-                  {/* ID DAS BOLSAS */}
-
-                  <td className="px-3 py-3 font-medium">
-                    {transacao.bolsa}
-                  </td>
-
-                  {/* TIPO SANGUÍNEO */}
-
-                  <td className="px-3 font-semibold">
-                    {transacao.tipoSanguineo}
-                  </td>
-
-                  {/* ID DA SOLICITAÇÃO */}
-
-                  {!USAR_MOCK && (
-
-                    <td className="px-3 font-medium">
-                      {transacao.solicitacao ?? "—"}
+                    <td className="px-3 font-semibold">
+                      {transacao.id}
                     </td>
 
-                  )}
+                    {/* DATA */}
 
-                  {/* STATUS */}
+                    <td className="px-3">
+                      {transacao.data}
+                    </td>
 
-                  <td className="px-3">
+                    {/* TIPO DE TRANSAÇÃO */}
 
-                    <span
-                      className={`inline-block min-w-28 rounded-full px-3 py-2 font-medium text-azul-1 ${corStatus(
-                        transacao.status
-                      )}`}
-                    >
-                      {transacao.status}
-                    </span>
+                    <td className="px-3 font-medium">
+                      {transacao.tipo}
+                    </td>
 
-                  </td>
+                    {/* ID DAS BOLSAS */}
 
-                  {/* ACESSO AOS DETALHES */}
+                    <td className="px-3 py-3 font-medium">
+                      {transacao.bolsa}
+                    </td>
 
-                  <td className="px-3">
+                    {/* TIPO SANGUÍNEO */}
 
-                    <Link
-                      href={transacao.href}
-                      aria-label={`Detalhes da transação ${transacao.id}`}
-                      title={`Consultar transação ${transacao.id}`}
-                      className="inline-flex rounded p-2 text-azul-1 hover:bg-azul-3/30"
-                    >
+                    <td className="px-3 font-semibold">
+                      {transacao.tipoSanguineo}
+                    </td>
 
-                      <Search
-                        size={23}
-                        aria-hidden="true"
-                      />
+                    {/* ID DA SOLICITAÇÃO */}
 
-                    </Link>
+                    {!USAR_MOCK && (
 
-                  </td>
+                      <td className="px-3 font-medium">
+                        {transacao.solicitacao ?? "—"}
+                      </td>
 
-                </tr>
+                    )}
 
-              ))}
+                    {/* STATUS */}
 
-              {/* ==================================
-                  ERRO NA CONSULTA
+                    <td className="px-3">
 
-                  Apresenta somente uma mensagem
-                  funcional dentro da tabela.
-                  ================================== */}
+                      <span
+                        className={`inline-block min-w-28 rounded-full px-3 py-2 font-medium text-azul-1 ${corStatus(
+                          transacao.status
+                        )}`}
+                      >
+                        {transacao.status}
+                      </span>
+
+                    </td>
+
+                    {/* ACESSO AOS DETALHES */}
+
+                    <td className="px-3">
+
+                      <Link
+                        href={transacao.href}
+                        aria-label={`Detalhes da transação ${transacao.id}`}
+                        title={`Consultar transação ${transacao.id}`}
+                        className="inline-flex rounded p-2 text-azul-1 hover:bg-azul-3/30"
+                      >
+
+                        <Search
+                          size={23}
+                          aria-hidden="true"
+                        />
+
+                      </Link>
+
+                    </td>
+
+                  </tr>
+
+                )
+              )}
+
+              {/* ERRO NA CONSULTA */}
 
               {erroApi && (
 
@@ -1536,76 +1890,69 @@ function ConsultaTransacoes({
 
               )}
 
-              {/* ==================================
-                  CARREGAMENTO
-                  ================================== */}
+              {/* CARREGAMENTO */}
 
               {!dadosCarregados &&
                 !erroApi && (
 
-                <tr>
+                  <tr>
 
-                  <td
-                    colSpan={quantidadeColunas}
-                    className="px-4 py-12 text-gray-600"
-                    role="status"
-                  >
-                    Carregando transações...
-                  </td>
+                    <td
+                      colSpan={quantidadeColunas}
+                      className="px-4 py-12 text-gray-600"
+                      role="status"
+                    >
+                      Carregando transações...
+                    </td>
 
-                </tr>
+                  </tr>
 
-              )}
+                )}
 
-              {/* ==================================
-                  FILTROS INDISPONÍVEIS
-                  ================================== */}
+              {/* FILTROS INDISPONÍVEIS */}
 
               {dadosCarregados &&
                 filtroIndisponivel && (
 
-                <tr>
+                  <tr>
 
-                  <td
-                    colSpan={quantidadeColunas}
-                    className="px-4 py-12 text-gray-600"
-                    role="status"
-                  >
-                    Alguns filtros estão indisponíveis.
-                    Utilize Limpar filtros para continuar.
-                  </td>
+                    <td
+                      colSpan={quantidadeColunas}
+                      className="px-4 py-12 text-gray-600"
+                      role="status"
+                    >
 
-                </tr>
+                      Alguns filtros estão indisponíveis.
+                      Utilize Limpar filtros para continuar.
 
-              )}
+                    </td>
 
-              {/* ==================================
-                  NENHUMA TRANSAÇÃO ENCONTRADA
-                  ================================== */}
+                  </tr>
+
+                )}
+
+              {/* NENHUMA TRANSAÇÃO ENCONTRADA */}
 
               {dadosCarregados &&
                 !filtroIndisponivel &&
                 linhasPagina.length === 0 && (
 
-                <tr>
+                  <tr>
 
-                  <td
-                    colSpan={quantidadeColunas}
-                    className="px-4 py-12 text-gray-600"
-                  >
+                    <td
+                      colSpan={quantidadeColunas}
+                      className="px-4 py-12 text-gray-600"
+                    >
 
-                    {!USAR_MOCK &&
-                      transacoesReais.length === 0
-
+                      {!existemFiltros
                         ? "Nenhuma transação registrada."
-
                         : "Nenhuma transação encontrada para os filtros selecionados."}
 
-                  </td>
+                    </td>
 
-                </tr>
+                  </tr>
 
-              )}
+                )}
 
             </tbody>
 
@@ -1613,9 +1960,9 @@ function ConsultaTransacoes({
 
         </div>
 
-        {/* ========================================
+        {/* ============================================
             PAGINAÇÃO
-            ======================================== */}
+            ============================================ */}
 
         <div className="mt-12 flex items-center justify-between">
 
@@ -1650,36 +1997,38 @@ function ConsultaTransacoes({
             {Array.from(
               { length: totalPaginas },
               (_, indice) => indice + 1
-            ).map((pagina) => (
+            ).map(
+              (pagina) => (
 
-              <Button
-                key={pagina}
-                type="button"
-                variante={
-                  paginaExibida === pagina
-                    ? "secundario"
-                    : "suave"
-                }
-                tamanho="sm"
-                onClick={() =>
-                  setPaginaAtual(pagina)
-                }
-                disabled={
-                  !dadosCarregados ||
-                  linhas.length === 0
-                }
-                aria-label={`Página ${pagina}`}
-                aria-current={
-                  paginaExibida === pagina
-                    ? "page"
-                    : undefined
-                }
-                className="min-w-8 !px-2 !py-1"
-              >
-                {pagina}
-              </Button>
+                <Button
+                  key={pagina}
+                  type="button"
+                  variante={
+                    paginaExibida === pagina
+                      ? "secundario"
+                      : "suave"
+                  }
+                  tamanho="sm"
+                  onClick={() =>
+                    setPaginaAtual(pagina)
+                  }
+                  disabled={
+                    !dadosCarregados ||
+                    linhas.length === 0
+                  }
+                  aria-label={`Página ${pagina}`}
+                  aria-current={
+                    paginaExibida === pagina
+                      ? "page"
+                      : undefined
+                  }
+                  className="min-w-8 !px-2 !py-1"
+                >
+                  {pagina}
+                </Button>
 
-            ))}
+              )
+            )}
 
             {/* PRÓXIMA PÁGINA */}
 
@@ -1759,9 +2108,9 @@ function ConsultaTransacoes({
 
         </div>
 
-        {/* ========================================
-            BOTÃO VOLTAR
-            ======================================== */}
+        {/* ============================================
+            BOTÃO VOLTAR AO DASHBOARD
+            ============================================ */}
 
         <div className="mt-14 flex justify-end">
 
@@ -1776,6 +2125,19 @@ function ConsultaTransacoes({
 
         </div>
 
+        {/* IDENTIFICAÇÃO GERAL DO AMBIENTE */}
+
+        {USAR_DEMONSTRACAO && (
+
+          <footer className="mt-10 text-xs text-gray-600">
+
+            Ambiente acadêmico — listagem com dados de exemplo
+            e cadastrados. Não destinado ao uso clínico.
+
+          </footer>
+
+        )}
+
       </main>
 
     </div>
@@ -1785,20 +2147,29 @@ function ConsultaTransacoes({
 // ======================================================
 // RECUPERAR PARÂMETROS ENVIADOS PELO DASHBOARD
 //
-// A propriedade key reinicia os filtros quando os
-// parâmetros são alterados.
+// A propriedade key reinicia os filtros quando
+// os parâmetros da URL são alterados.
 //
 // Evita setState diretamente dentro de useEffect.
 // ======================================================
 
 function TransacoesComParametros() {
-  const parametros = useSearchParams();
+  const parametros =
+    useSearchParams();
+
+  // ====================================================
+  // DATA DE REFERÊNCIA
+  // ====================================================
 
   const dataReferencia = useSyncExternalStore(
     inscreverNavegador,
     obterDataHoje,
     obterSnapshotServidor
   );
+
+  // ====================================================
+  // PARÂMETROS DA URL
+  // ====================================================
 
   const dataURL =
     parametros.get("data");
@@ -1812,6 +2183,10 @@ function TransacoesComParametros() {
   const statusURL =
     parametros.get("status");
 
+  // ====================================================
+  // FILTRO INICIAL DE DATA
+  // ====================================================
+
   const dataInicial =
     dataURL === "hoje"
       ? dataReferencia
@@ -1819,17 +2194,32 @@ function TransacoesComParametros() {
         ? dataURL
         : "";
 
+  // ====================================================
+  // FILTRO INICIAL DE MÊS
+  // ====================================================
+
   const mesInicial =
     periodoURL === "mes-atual"
       ? dataReferencia.slice(0, 7)
       : "";
 
+  // ====================================================
+  // MONTAR FILTROS INICIAIS
+  // ====================================================
+
   const filtrosIniciais: FiltrosConsulta = {
     data: dataInicial,
+
     tipo: obterTipoInicial(tipoURL),
+
     mes: mesInicial,
+
     status: obterStatusInicial(statusURL),
   };
+
+  // ====================================================
+  // RENDERIZAR CONSULTA
+  // ====================================================
 
   return (
     <ConsultaTransacoes
@@ -1841,14 +2231,15 @@ function TransacoesComParametros() {
 }
 
 // ======================================================
-// Suspense necessário para exportação estática
-// da página que utiliza useSearchParams.
+// SUSPENSE NECESSÁRIO PARA EXPORTAÇÃO ESTÁTICA
 // ======================================================
 
 export default function TransacoesPage() {
   return (
     <Suspense fallback={null}>
+
       <TransacoesComParametros />
+
     </Suspense>
   );
 }

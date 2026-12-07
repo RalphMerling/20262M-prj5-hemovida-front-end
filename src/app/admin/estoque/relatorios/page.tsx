@@ -10,22 +10,30 @@ import {
   useMemo,
   useState,
   useSyncExternalStore,
+  type FormEvent,
 } from "react";
-
-import type { FormEvent } from "react";
 
 // ======================================================
 // MS2 - ESTOQUE
-// Componentes compartilhados da Bia
+// COMPONENTES COMPARTILHADOS
 // ======================================================
 
 import { MENU_ESTOQUE } from "@/auth/menus";
-import { lerSessao, CARGO_POR_PERFIL } from "@/auth/sessao";
+
+import {
+  lerSessao,
+  CARGO_POR_PERFIL,
+} from "@/auth/sessao";
+
 import { Sidebar } from "@/components/layout/Sidebar";
-import { Button, ButtonLink } from "@/components/ui/Button";
+
+import {
+  Button,
+  ButtonLink,
+} from "@/components/ui/Button";
 
 // ======================================================
-// Configuração compartilhada da API
+// CONFIGURAÇÃO COMPARTILHADA DA API
 // ======================================================
 
 import {
@@ -34,7 +42,7 @@ import {
 } from "@/services/api";
 
 // ======================================================
-// Serviços de comunicação com a API real
+// SERVIÇOS DE COMUNICAÇÃO COM A API
 // ======================================================
 
 import {
@@ -46,7 +54,7 @@ import {
 } from "@/services/estoqueService";
 
 // ======================================================
-// Base compartilhada de bolsas simuladas
+// BASE COMPARTILHADA DE BOLSAS
 // ======================================================
 
 import {
@@ -59,13 +67,34 @@ import {
 } from "@/data/estoque/bolsas";
 
 // ======================================================
-// Base compartilhada de transações simuladas
+// BASE COMPARTILHADA DE TRANSAÇÕES
 // ======================================================
 
 import {
   obterEstoqueAtualizado,
   EVENTO_TRANSACOES_ALTERADAS,
 } from "@/data/estoque/transacoes";
+
+// ======================================================
+// BASE COMPLEMENTAR DO MS2
+// ======================================================
+
+import {
+  USAR_DADOS_DEMONSTRACAO_MS2,
+  obterBolsasDemonstracao,
+} from "@/data/estoque/demonstracao";
+
+// ======================================================
+// CONFIGURAÇÃO INTERNA
+// ======================================================
+
+const USAR_DEMONSTRACAO =
+  !USAR_MOCK &&
+  USAR_DADOS_DEMONSTRACAO_MS2;
+
+const POSSUI_BASE_COMPLEMENTAR =
+  USAR_MOCK ||
+  USAR_DEMONSTRACAO;
 
 // ======================================================
 // TIPOS DE DADOS
@@ -106,6 +135,10 @@ type Indicador = {
   valor: number | string;
 };
 
+type FonteRelatorio =
+  | "complementar"
+  | "api";
+
 // ======================================================
 // CONFIGURAÇÃO DOS FILTROS
 // ======================================================
@@ -140,10 +173,12 @@ function obterSnapshotServidor() {
 }
 
 // ======================================================
-// MONITORAR ALTERAÇÕES NAS TRANSAÇÕES SIMULADAS
+// MONITORAR ALTERAÇÕES NAS TRANSAÇÕES LOCAIS
 // ======================================================
 
-function inscreverTransacoes(atualizar: () => void) {
+function inscreverTransacoes(
+  atualizar: () => void
+) {
   if (!USAR_MOCK) {
     return () => {};
   }
@@ -167,33 +202,53 @@ function inscreverTransacoes(atualizar: () => void) {
 // Utiliza o fuso horário de São Paulo.
 // ======================================================
 
-function obterDataEntradaApi(valor: string): string {
+function obterDataEntradaApi(
+  valor: string
+): string {
   const data = new Date(valor);
 
-  if (!Number.isFinite(data.getTime())) {
+  if (
+    !Number.isFinite(
+      data.getTime()
+    )
+  ) {
     return "";
   }
 
-  const partes = new Intl.DateTimeFormat("pt-BR", {
-    timeZone: "America/Sao_Paulo",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).formatToParts(data);
+  const partes =
+    new Intl.DateTimeFormat(
+      "pt-BR",
+      {
+        timeZone: "America/Sao_Paulo",
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+      }
+    ).formatToParts(data);
 
-  const ano = partes.find(
-    (parte) => parte.type === "year"
-  )?.value;
+  const ano =
+    partes.find(
+      (parte) =>
+        parte.type === "year"
+    )?.value;
 
-  const mes = partes.find(
-    (parte) => parte.type === "month"
-  )?.value;
+  const mes =
+    partes.find(
+      (parte) =>
+        parte.type === "month"
+    )?.value;
 
-  const dia = partes.find(
-    (parte) => parte.type === "day"
-  )?.value;
+  const dia =
+    partes.find(
+      (parte) =>
+        parte.type === "day"
+    )?.value;
 
-  if (!ano || !mes || !dia) {
+  if (
+    !ano ||
+    !mes ||
+    !dia
+  ) {
     return "";
   }
 
@@ -204,18 +259,21 @@ function obterDataEntradaApi(valor: string): string {
 // FORMATAR DATA PARA APRESENTAÇÃO
 // ======================================================
 
-function formatarData(valor: string): string {
+function formatarData(
+  valor: string
+): string {
   if (!valor) {
     return "Não informada";
   }
 
-  const [ano, mes, dia] = valor.split("-");
+  const [ano, mes, dia] =
+    valor.split("-");
 
   return `${dia}/${mes}/${ano}`;
 }
 
 // ======================================================
-// VERIFICAR SE UMA DATA PERTENCE AO PERÍODO SELECIONADO
+// VERIFICAR PERÍODO SELECIONADO
 //
 // Últimos 7, 30 ou 90 dias, incluindo o dia atual.
 // ======================================================
@@ -229,20 +287,28 @@ function atendePeriodo(
     return true;
   }
 
-  if (!dataEntrada || !dataReferencia) {
+  if (
+    !dataEntrada ||
+    !dataReferencia
+  ) {
     return false;
   }
 
   const referencia =
-    converterDataParaUTC(dataReferencia);
+    converterDataParaUTC(
+      dataReferencia
+    );
 
   const entrada =
-    converterDataParaUTC(dataEntrada);
+    converterDataParaUTC(
+      dataEntrada
+    );
 
-  const diferencaDias = Math.floor(
-    (referencia - entrada) /
+  const diferencaDias =
+    Math.floor(
+      (referencia - entrada) /
       MILISSEGUNDOS_POR_DIA
-  );
+    );
 
   return (
     diferencaDias >= 0 &&
@@ -251,48 +317,52 @@ function atendePeriodo(
 }
 
 // ======================================================
-// AGRUPAR BOLSAS POR DATA DE ENTRADA
-//
-// Considera os registros após a aplicação dos filtros.
+// AGRUPAR REGISTROS POR DATA DE ENTRADA
 // ======================================================
 
 function agruparEntradasPorData(
   registros: readonly EstoqueApi[]
 ): DadosGraficoBarras[] {
-  const agrupamento = new Map<string, number>();
+  const agrupamento =
+    new Map<string, number>();
 
-  registros.forEach((registro) => {
-    const data = obterDataEntradaApi(
-      registro.estoque_data_entrada
-    );
+  registros.forEach(
+    (registro) => {
+      const data =
+        obterDataEntradaApi(
+          registro.estoque_data_entrada
+        );
 
-    if (!data) {
-      return;
+      if (!data) {
+        return;
+      }
+
+      agrupamento.set(
+        data,
+
+        (agrupamento.get(data) ?? 0) + 1
+      );
     }
+  );
 
-    agrupamento.set(
-      data,
-      (agrupamento.get(data) ?? 0) + 1
-    );
-  });
-
-  return Array.from(agrupamento.entries())
-    .sort(([dataA], [dataB]) =>
-      dataA.localeCompare(dataB)
+  return Array.from(
+    agrupamento.entries()
+  )
+    .sort(
+      ([dataA], [dataB]) =>
+        dataA.localeCompare(dataB)
     )
-    .map(([data, quantidade]) => ({
-      tipo: formatarData(data),
-      quantidade,
-    }));
+    .map(
+      ([data, quantidade]) => ({
+        tipo: formatarData(data),
+
+        quantidade,
+      })
+    );
 }
 
 // ======================================================
 // GRÁFICO DE ROSCA
-//
-// Componente reutilizado nos modos mock e real.
-//
-// Os deslocamentos são calculados sem modificar
-// variáveis externas ao map.
 // ======================================================
 
 function GraficoRosca({
@@ -300,48 +370,65 @@ function GraficoRosca({
 }: {
   segmentos: SegmentoGrafico[];
 }) {
-  const total = segmentos.reduce(
-    (soma, segmento) => soma + segmento.quantidade,
-    0
-  );
+  const total =
+    segmentos.reduce(
+      (soma, segmento) =>
+        soma + segmento.quantidade,
+
+      0
+    );
 
   const raio = 78;
-  const circunferencia = 2 * Math.PI * raio;
 
-  const partes = segmentos.map((segmento, index) => {
-    const comprimento =
-      total > 0
-        ? (segmento.quantidade / total) *
-          circunferencia
-        : 0;
+  const circunferencia =
+    2 * Math.PI * raio;
 
-    const quantidadeAnterior = segmentos
-      .slice(0, index)
-      .reduce(
-        (soma, anterior) =>
-          soma + anterior.quantidade,
-        0
-      );
+  const partes =
+    segmentos.map(
+      (segmento, index) => {
+        const comprimento =
+          total > 0
+            ? (
+                segmento.quantidade /
+                total
+              ) * circunferencia
+            : 0;
 
-    const deslocamento =
-      total > 0
-        ? -(quantidadeAnterior / total) *
-          circunferencia
-        : 0;
+        const quantidadeAnterior =
+          segmentos
+            .slice(0, index)
+            .reduce(
+              (soma, anterior) =>
+                soma + anterior.quantidade,
 
-    return {
-      ...segmento,
-      comprimento,
-      deslocamento,
-    };
-  });
+              0
+            );
 
-  const descricao = segmentos
-    .map(
-      (segmento) =>
-        `${segmento.nome}: ${segmento.quantidade}`
-    )
-    .join(", ");
+        const deslocamento =
+          total > 0
+            ? -(
+                quantidadeAnterior /
+                total
+              ) * circunferencia
+            : 0;
+
+        return {
+          ...segmento,
+
+          comprimento,
+
+          deslocamento,
+        };
+      }
+    );
+
+  const descricao =
+    segmentos
+      .map(
+        (segmento) =>
+          `${segmento.nome}: ${segmento.quantidade}`
+      )
+      .join(", ");
 
   return (
     <div className="flex flex-col items-center">
@@ -369,6 +456,7 @@ function GraficoRosca({
         {partes.map(
           (parte) =>
             parte.comprimento > 0 && (
+
               <circle
                 key={parte.nome}
                 cx="110"
@@ -386,6 +474,7 @@ function GraficoRosca({
                 }
                 transform="rotate(-90 110 110)"
               />
+
             )
         )}
 
@@ -406,42 +495,50 @@ function GraficoRosca({
 
       <div className="mt-2 w-full max-w-[260px] space-y-3">
 
-        {segmentos.map((segmento) => (
-          <div
-            key={segmento.nome}
-            className="flex items-center gap-3 text-sm text-preto"
-          >
+        {segmentos.map(
+          (segmento) => (
 
-            <span
-              className="h-4 w-4 shrink-0 rounded-full"
-              style={{
-                backgroundColor: segmento.cor,
-              }}
-            />
-
-            <span className="flex-1">
-              {segmento.nome}
-            </span>
-
-            <span
-              className="font-medium"
-              title={`${segmento.quantidade} bolsa(s)`}
+            <div
+              key={segmento.nome}
+              className="flex items-center gap-3 text-sm text-preto"
             >
-              {segmento.quantidade}
 
-              {" — "}
+              <span
+                className="h-4 w-4 shrink-0 rounded-full"
+                style={{
+                  backgroundColor:
+                    segmento.cor,
+                }}
+              />
 
-              {total > 0
-                ? `${Math.round(
-                    (segmento.quantidade / total) *
-                      100
-                  )}%`
-                : "—"}
+              <span className="flex-1">
+                {segmento.nome}
+              </span>
 
-            </span>
+              <span
+                className="font-medium"
+                title={`${segmento.quantidade} bolsa(s)`}
+              >
 
-          </div>
-        ))}
+                {segmento.quantidade}
+
+                {" — "}
+
+                {total > 0
+                  ? `${Math.round(
+                      (
+                        segmento.quantidade /
+                        total
+                      ) * 100
+                    )}%`
+                  : "—"}
+
+              </span>
+
+            </div>
+
+          )
+        )}
 
       </div>
 
@@ -451,13 +548,6 @@ function GraficoRosca({
 
 // ======================================================
 // GRÁFICO DE BARRAS
-//
-// MODO MOCK:
-// Quantidade de bolsas por tipo sanguíneo.
-//
-// MODO REAL:
-// Quantidade de bolsas do estoque atual agrupadas
-// pela data de entrada.
 // ======================================================
 
 function GraficoBarras({
@@ -467,18 +557,28 @@ function GraficoBarras({
 }) {
   const alturaMaxima = 240;
 
-  const maiorQuantidade = dados.reduce(
-    (maior, item) =>
-      Math.max(maior, item.quantidade),
-    0
-  );
+  const maiorQuantidade =
+    dados.reduce(
+      (maior, item) =>
+        Math.max(
+          maior,
+          item.quantidade
+        ),
 
-  const intervalo = Math.max(
-    1,
-    Math.ceil(maiorQuantidade / 4)
-  );
+      0
+    );
 
-  const valorMaximo = intervalo * 4;
+  const intervalo =
+    Math.max(
+      1,
+
+      Math.ceil(
+        maiorQuantidade / 4
+      )
+    );
+
+  const valorMaximo =
+    intervalo * 4;
 
   const escalaVertical = [
     valorMaximo,
@@ -488,25 +588,30 @@ function GraficoBarras({
     0,
   ];
 
-  const larguraMinima = Math.max(
-    0,
-    dados.length * 76
-  );
+  const larguraMinima =
+    Math.max(
+      0,
+
+      dados.length * 76
+    );
 
   if (dados.length === 0) {
     return (
       <div className="flex h-[280px] items-center justify-center text-sm text-gray-600">
+
         Nenhum registro disponível para o gráfico.
+
       </div>
     );
   }
 
   return (
-    <div className="w-full overflow-x-auto">
+    <div className="w-full overflow-x-auto pt-6">
 
       <div
         style={{
-          minWidth: larguraMinima,
+          minWidth:
+            larguraMinima,
         }}
       >
 
@@ -517,15 +622,20 @@ function GraficoBarras({
           <div
             className="flex w-8 shrink-0 flex-col justify-between text-right text-sm text-gray-700"
             style={{
-              height: alturaMaxima,
+              height:
+                alturaMaxima,
             }}
           >
 
-            {escalaVertical.map((valor) => (
-              <span key={valor}>
-                {valor}
-              </span>
-            ))}
+            {escalaVertical.map(
+              (valor) => (
+
+                <span key={valor}>
+                  {valor}
+                </span>
+
+              )
+            )}
 
           </div>
 
@@ -534,57 +644,71 @@ function GraficoBarras({
           <div
             className="relative min-w-0 flex-1 border-b border-l border-gray-300"
             style={{
-              height: alturaMaxima,
+              height:
+                alturaMaxima,
             }}
           >
 
             {/* LINHAS HORIZONTAIS */}
 
-            {[0, 25, 50, 75, 100].map((posicao) => (
-              <div
-                key={posicao}
-                className="absolute left-0 right-0 border-t border-gray-300"
-                style={{
-                  top: `${posicao}%`,
-                }}
-              />
-            ))}
+            {[0, 25, 50, 75, 100].map(
+              (posicao) => (
+
+                <div
+                  key={posicao}
+                  className="absolute left-0 right-0 border-t border-gray-300"
+                  style={{
+                    top: `${posicao}%`,
+                  }}
+                />
+
+              )
+            )}
 
             {/* BARRAS */}
 
             <div className="absolute inset-0 flex items-end justify-around gap-3 px-3">
 
-              {dados.map((item) => {
-                const altura =
-                  (item.quantidade / valorMaximo) *
-                  100;
+              {dados.map(
+                (item) => {
+                  const altura =
+                    (
+                      item.quantidade /
+                      valorMaximo
+                    ) * 100;
 
-                return (
-                  <div
-                    key={item.tipo}
-                    className="flex h-full min-w-0 flex-1 items-end justify-center"
-                  >
-
+                  return (
                     <div
-                      title={`${item.tipo}: ${item.quantidade} bolsas`}
-                      aria-label={`${item.tipo}: ${item.quantidade} bolsas`}
-                      className="relative w-full max-w-[46px] bg-[#B32630]"
-                      style={{
-                        height: `${altura}%`,
-                      }}
+                      key={item.tipo}
+                      className="flex h-full min-w-0 flex-1 items-end justify-center"
                     >
 
-                      {item.quantidade > 0 && (
-                        <span className="absolute -top-5 left-1/2 -translate-x-1/2 text-xs font-semibold text-preto">
-                          {item.quantidade}
-                        </span>
-                      )}
+                      <div
+                        title={`${item.tipo}: ${item.quantidade} bolsas`}
+                        aria-label={`${item.tipo}: ${item.quantidade} bolsas`}
+                        className="relative w-full max-w-[46px] bg-[#B32630]"
+                        style={{
+                          height:
+                            `${altura}%`,
+                        }}
+                      >
+
+                        {item.quantidade > 0 && (
+
+                          <span className="absolute -top-5 left-1/2 -translate-x-1/2 text-xs font-semibold text-preto">
+
+                            {item.quantidade}
+
+                          </span>
+
+                        )}
+
+                      </div>
 
                     </div>
-
-                  </div>
-                );
-              })}
+                  );
+                }
+              )}
 
             </div>
 
@@ -596,14 +720,20 @@ function GraficoBarras({
 
         <div className="ml-11 mt-3 flex justify-around gap-3 px-3">
 
-          {dados.map((item) => (
-            <div
-              key={item.tipo}
-              className="min-w-0 flex-1 whitespace-nowrap text-center text-xs font-medium text-preto"
-            >
-              {item.tipo}
-            </div>
-          ))}
+          {dados.map(
+            (item) => (
+
+              <div
+                key={item.tipo}
+                className="min-w-0 flex-1 whitespace-nowrap text-center text-xs font-medium text-preto"
+              >
+
+                {item.tipo}
+
+              </div>
+
+            )
+          )}
 
         </div>
 
@@ -614,19 +744,58 @@ function GraficoBarras({
 }
 
 // ======================================================
+// CARD DE INDICADOR
+// ======================================================
+
+function CardIndicador({
+  titulo,
+  valor,
+  carregado,
+  cor = "text-vermelho-1",
+}: {
+  titulo: string;
+  valor: number | string;
+  carregado: boolean;
+  cor?: string;
+}) {
+  return (
+    <div className="flex min-h-[100px] flex-col justify-between bg-card p-5">
+
+      <h2 className="text-sm font-medium text-gray-800">
+        {titulo}
+      </h2>
+
+      <p className={`text-4xl font-bold ${cor}`}>
+
+        {carregado
+          ? valor
+          : "—"}
+
+      </p>
+
+    </div>
+  );
+}
+
+// ======================================================
 // MS2 - ESTOQUE
 // RELATÓRIO DE ESTOQUE
 //
-// MODO MOCK:
-// Utiliza a base compartilhada de bolsas simuladas.
+// Preserva:
+// - Autenticação;
+// - Consulta automática da API;
+// - Filtros por período;
+// - Filtros por tipo sanguíneo;
+// - Filtros por status;
+// - Indicadores;
+// - Gráfico de rosca;
+// - Gráfico de barras;
+// - Navegação entre relatórios.
 //
-// MODO REAL:
-// Consulta automaticamente GET /estoque.
+// Os conjuntos de dados permanecem separados.
 //
-// Nenhum dado simulado é utilizado como alternativa
-// para respostas vazias ou erros da API real.
-//
-// A integração é transparente para o usuário.
+// Nenhum campo clínico ausente na API é preenchido
+// com informações fictícias.
 // ======================================================
 
 export default function RelatoriosEstoquePage() {
@@ -635,36 +804,44 @@ export default function RelatoriosEstoquePage() {
   // NAVEGAÇÃO
   // ====================================================
 
-  const router = useRouter();
+  const router =
+    useRouter();
 
   // ====================================================
   // RECUPERAR USUÁRIO AUTENTICADO
   // ====================================================
 
-  const noNavegador = useSyncExternalStore(
-    inscreverNavegador,
-    estaNoNavegador,
-    estaNoServidor
-  );
+  const noNavegador =
+    useSyncExternalStore(
+      inscreverNavegador,
+      estaNoNavegador,
+      estaNoServidor
+    );
 
-  const sessao = noNavegador
-    ? lerSessao()
-    : null;
+  const sessao =
+    noNavegador
+      ? lerSessao()
+      : null;
 
-  const possuiSessao = Boolean(sessao?.token);
+  const possuiSessao =
+    Boolean(
+      sessao?.token
+    );
 
   const usuarioEstoque = {
-    nome: sessao?.nome ?? "",
+    nome:
+      sessao?.nome ?? "",
 
-    cargo: sessao
-      ? CARGO_POR_PERFIL[sessao.perfil]
-      : "",
+    cargo:
+      sessao
+        ? CARGO_POR_PERFIL[
+            sessao.perfil
+          ]
+        : "",
   };
 
   // ====================================================
-  // REDIRECIONAMENTO AUTOMÁTICO PARA LOGIN
-  //
-  // Preserva o basePath /hemovida em produção.
+  // REDIRECIONAR AUTOMATICAMENTE PARA LOGIN
   // ====================================================
 
   useEffect(() => {
@@ -673,8 +850,11 @@ export default function RelatoriosEstoquePage() {
       noNavegador &&
       !possuiSessao
     ) {
-      router.replace("/admin/login");
+      router.replace(
+        "/admin/login"
+      );
     }
+
   }, [
     noNavegador,
     possuiSessao,
@@ -683,35 +863,32 @@ export default function RelatoriosEstoquePage() {
 
   // ====================================================
   // DATA DE REFERÊNCIA
-  //
-  // Obtida diretamente no navegador.
-  // Evita utilizar a data do build estático.
   // ====================================================
 
-  const dataReferencia = useSyncExternalStore(
-    inscreverNavegador,
-    obterDataHoje,
-    obterSnapshotServidor
-  );
+  const dataReferencia =
+    useSyncExternalStore(
+      inscreverNavegador,
+      obterDataHoje,
+      obterSnapshotServidor
+    );
 
   // ====================================================
   // ESTADO DA CONSULTA REAL
   // ====================================================
 
-  const [estadoApi, setEstadoApi] =
-    useState<EstadoRelatorioApi>({
-      status: "carregando",
-    });
+  const [
+    estadoApi,
+    setEstadoApi,
+  ] = useState<EstadoRelatorioApi>({
+    status: "carregando",
+  });
 
   // ====================================================
   // CONSULTAR AUTOMATICAMENTE O ESTOQUE
   //
   // GET /estoque
   //
-  // Utiliza a autenticação JWT configurada
-  // no serviço compartilhado api.ts.
-  //
-  // Não depende de botão de atualização manual.
+  // O JWT é incluído pelo serviço api.ts.
   // ====================================================
 
   useEffect(() => {
@@ -736,6 +913,7 @@ export default function RelatoriosEstoquePage() {
 
         setEstadoApi({
           status: "sucesso",
+
           registros,
         });
 
@@ -745,13 +923,16 @@ export default function RelatoriosEstoquePage() {
           return;
         }
 
-        // SESSÃO EXPIRADA OU INVÁLIDA
+        // SESSÃO EXPIRADA
 
         if (
           erro instanceof ErroDeApi &&
           erro.status === 401
         ) {
-          router.replace("/admin/login");
+          router.replace(
+            "/admin/login"
+          );
+
           return;
         }
 
@@ -763,6 +944,7 @@ export default function RelatoriosEstoquePage() {
         ) {
           setEstadoApi({
             status: "erro",
+
             mensagem:
               "Você não possui permissão para consultar este relatório.",
           });
@@ -774,6 +956,7 @@ export default function RelatoriosEstoquePage() {
 
         setEstadoApi({
           status: "erro",
+
           mensagem:
             "Não foi possível carregar o relatório. Atualize a página para tentar novamente.",
         });
@@ -793,43 +976,97 @@ export default function RelatoriosEstoquePage() {
   ]);
 
   // ====================================================
-  // OBTER ESTOQUE SIMULADO
-  //
-  // A base compartilhada somente será consultada
-  // quando USAR_MOCK estiver habilitado.
+  // OBTER ESTOQUE MOCK LOCAL
   // ====================================================
 
-  const obterSnapshotBolsas = useCallback(() => {
-    if (!USAR_MOCK || !dataReferencia) {
-      return "";
-    }
+  const obterSnapshotBolsas =
+    useCallback(() => {
+      if (
+        !USAR_MOCK ||
+        !dataReferencia
+      ) {
+        return "";
+      }
 
-    return JSON.stringify(
-      obterEstoqueAtualizado(dataReferencia)
+      return JSON.stringify(
+        obterEstoqueAtualizado(
+          dataReferencia
+        )
+      );
+
+    }, [
+      dataReferencia,
+    ]);
+
+  // ====================================================
+  // MONITORAR ALTERAÇÕES NO ESTOQUE LOCAL
+  // ====================================================
+
+  const snapshotBolsas =
+    useSyncExternalStore(
+      inscreverTransacoes,
+      obterSnapshotBolsas,
+      obterSnapshotServidor
     );
 
-  }, [dataReferencia]);
-
   // ====================================================
-  // MONITORAR ALTERAÇÕES NO ESTOQUE SIMULADO
+  // CONVERTER SNAPSHOT
   // ====================================================
 
-  const snapshotBolsas = useSyncExternalStore(
-    inscreverTransacoes,
-    obterSnapshotBolsas,
-    obterSnapshotServidor
-  );
+  const bolsasMock =
+    useMemo<Bolsa[]>(
+      () => {
+        if (
+          !USAR_MOCK ||
+          !snapshotBolsas
+        ) {
+          return [];
+        }
 
-  const bolsasMock = useMemo<Bolsa[]>(() => {
-    if (!USAR_MOCK || !snapshotBolsas) {
-      return [];
-    }
+        return JSON.parse(
+          snapshotBolsas
+        ) as Bolsa[];
+      },
 
-    return JSON.parse(
-      snapshotBolsas
-    ) as Bolsa[];
+      [
+        snapshotBolsas,
+      ]
+    );
 
-  }, [snapshotBolsas]);
+  // ====================================================
+  // OBTER BASE COMPLEMENTAR CENTRALIZADA
+  // ====================================================
+
+  const bolsasDemonstracao =
+    useMemo<Bolsa[]>(
+      () => {
+        if (
+          !USAR_DEMONSTRACAO ||
+          !dataReferencia ||
+          !possuiSessao
+        ) {
+          return [];
+        }
+
+        return obterBolsasDemonstracao(
+          dataReferencia
+        );
+      },
+
+      [
+        dataReferencia,
+        possuiSessao,
+      ]
+    );
+
+  // ====================================================
+  // SELECIONAR BASE LOCAL
+  // ====================================================
+
+  const bolsasLocais =
+    USAR_MOCK
+      ? bolsasMock
+      : bolsasDemonstracao;
 
   // ====================================================
   // IDENTIFICAR SITUAÇÃO DA CONSULTA
@@ -841,293 +1078,397 @@ export default function RelatoriosEstoquePage() {
       ? estadoApi.mensagem
       : null;
 
-  const dadosCarregados = USAR_MOCK
-    ? Boolean(
-        dataReferencia &&
-        snapshotBolsas
-      )
-    : Boolean(
-        dataReferencia &&
-        possuiSessao &&
-        estadoApi.status === "sucesso"
-      );
+  const dadosApiCarregados =
+    !USAR_MOCK &&
+    Boolean(
+      dataReferencia &&
+      possuiSessao &&
+      estadoApi.status === "sucesso"
+    );
+
+  const dadosLocaisCarregados =
+    USAR_MOCK
+      ? Boolean(
+          dataReferencia &&
+          snapshotBolsas
+        )
+      : Boolean(
+          USAR_DEMONSTRACAO &&
+          dataReferencia &&
+          possuiSessao
+        );
+
+  // ====================================================
+  // SELECIONAR FONTE DO RELATÓRIO
+  // ====================================================
+
+  const [
+    fonteRelatorio,
+    setFonteRelatorio,
+  ] = useState<FonteRelatorio>(
+    POSSUI_BASE_COMPLEMENTAR
+      ? "complementar"
+      : "api"
+  );
+
+  const consultarBaseLocal =
+    fonteRelatorio === "complementar" &&
+    POSSUI_BASE_COMPLEMENTAR;
+
+  const dadosCarregados =
+    consultarBaseLocal
+      ? dadosLocaisCarregados
+      : dadosApiCarregados;
 
   // ====================================================
   // FILTROS DO RELATÓRIO
   // ====================================================
 
-  const [periodo, setPeriodo] = useState(
+  const [
+    periodo,
+    setPeriodo,
+  ] = useState(
     FILTROS_INICIAIS.periodo
   );
 
-  const [tipo, setTipo] = useState(
+  const [
+    tipo,
+    setTipo,
+  ] = useState(
     FILTROS_INICIAIS.tipo
   );
 
-  const [status, setStatus] = useState(
+  const [
+    status,
+    setStatus,
+  ] = useState(
     FILTROS_INICIAIS.status
   );
 
+  // ====================================================
   // FILTROS EFETIVAMENTE APLICADOS
-
-  const [filtros, setFiltros] =
-    useState<Filtros>(
-      FILTROS_INICIAIS
-    );
-
-  // ====================================================
-  // FILTRAR BOLSAS SIMULADAS
-  //
-  // Período: data de entrada.
-  // Tipo sanguíneo: comparação exata.
-  // Status: comparação exata.
   // ====================================================
 
-  const bolsasMockFiltradas = useMemo(() => {
-    if (!USAR_MOCK || !dataReferencia) {
-      return [];
-    }
-
-    return bolsasMock.filter((bolsa) => {
-      const periodoValido = atendePeriodo(
-        bolsa.entrada,
-        dataReferencia,
-        filtros.periodo
-      );
-
-      const tipoValido =
-        filtros.tipo === "Todos" ||
-        bolsa.tipo === filtros.tipo;
-
-      const statusValido =
-        filtros.status === "Todos" ||
-        bolsa.status === filtros.status;
-
-      return (
-        periodoValido &&
-        tipoValido &&
-        statusValido
-      );
-    });
-
-  }, [
-    bolsasMock,
+  const [
     filtros,
-    dataReferencia,
-  ]);
-
-  // ====================================================
-  // OBTER TODOS OS REGISTROS REAIS
-  //
-  // Inclui registros atuais e aqueles que possuem
-  // data de saída registrada.
-  // ====================================================
-
-  const registrosApi = useMemo(() => {
-    if (
-      USAR_MOCK ||
-      !possuiSessao ||
-      estadoApi.status !== "sucesso"
-    ) {
-      return [];
-    }
-
-    return estadoApi.registros;
-
-  }, [
-    estadoApi,
-    possuiSessao,
-  ]);
-
-  // ====================================================
-  // FILTRAR REGISTROS REAIS PELO PERÍODO DE ENTRADA
-  //
-  // Inclui registros com saída.
-  //
-  // O indicador de saídas considera a data de entrada
-  // dos registros selecionados, e não a data da saída.
-  // ====================================================
-
-  const registrosApiPorPeriodo = useMemo(() => {
-    if (USAR_MOCK || !dataReferencia) {
-      return [];
-    }
-
-    return registrosApi.filter((registro) =>
-      atendePeriodo(
-        obterDataEntradaApi(
-          registro.estoque_data_entrada
-        ),
-        dataReferencia,
-        filtros.periodo
-      )
-    );
-
-  }, [
-    registrosApi,
-    dataReferencia,
-    filtros.periodo,
-  ]);
-
-  // ====================================================
-  // FILTRAR ESTOQUE ATUAL REAL
-  //
-  // Exclui registros que possuem data de saída.
-  // ====================================================
-
-  const estoqueAtualApi = useMemo(
-    () =>
-      filtrarEstoqueAtualApi(
-        registrosApiPorPeriodo
-      ),
-
-    [registrosApiPorPeriodo]
+    setFiltros,
+  ] = useState<Filtros>(
+    FILTROS_INICIAIS
   );
 
   // ====================================================
-  // FILTRAR ESTOQUE PELO STATUS ADMINISTRATIVO
+  // FILTRAR BOLSAS DA BASE LOCAL
+  // ====================================================
+
+  const bolsasLocaisFiltradas =
+    useMemo(() => {
+      if (
+        !POSSUI_BASE_COMPLEMENTAR ||
+        !dataReferencia
+      ) {
+        return [];
+      }
+
+      return bolsasLocais.filter(
+        (bolsa) => {
+          const periodoValido =
+            atendePeriodo(
+              bolsa.entrada,
+              dataReferencia,
+              filtros.periodo
+            );
+
+          const tipoValido =
+            filtros.tipo === "Todos" ||
+            bolsa.tipo === filtros.tipo;
+
+          const statusValido =
+            filtros.status === "Todos" ||
+            bolsa.status === filtros.status;
+
+          return (
+            periodoValido &&
+            tipoValido &&
+            statusValido
+          );
+        }
+      );
+
+    }, [
+      bolsasLocais,
+      filtros,
+      dataReferencia,
+    ]);
+
+  // ====================================================
+  // OBTER TODOS OS REGISTROS DA API
+  //
+  // Inclui registros atuais e registros com saída.
+  // ====================================================
+
+  const registrosApi =
+    useMemo<EstoqueApi[]>(
+      () => {
+        if (
+          USAR_MOCK ||
+          !possuiSessao ||
+          estadoApi.status !== "sucesso"
+        ) {
+          return [];
+        }
+
+        return estadoApi.registros;
+      },
+
+      [
+        estadoApi,
+        possuiSessao,
+      ]
+    );
+
+  // ====================================================
+  // FILTRAR REGISTROS POR PERÍODO DE ENTRADA
+  // ====================================================
+
+  const registrosApiPorPeriodo =
+    useMemo(() => {
+      if (
+        USAR_MOCK ||
+        !dataReferencia
+      ) {
+        return [];
+      }
+
+      return registrosApi.filter(
+        (registro) =>
+          atendePeriodo(
+            obterDataEntradaApi(
+              registro.estoque_data_entrada
+            ),
+
+            dataReferencia,
+
+            filtros.periodo
+          )
+      );
+
+    }, [
+      registrosApi,
+      dataReferencia,
+      filtros.periodo,
+    ]);
+
+  // ====================================================
+  // FILTRAR ESTOQUE ATUAL DA API
+  //
+  // Exclui registros com data de saída.
+  // ====================================================
+
+  const estoqueAtualApi =
+    useMemo(
+      () =>
+        filtrarEstoqueAtualApi(
+          registrosApiPorPeriodo
+        ),
+
+      [
+        registrosApiPorPeriodo,
+      ]
+    );
+
+  // ====================================================
+  // FILTRAR ESTOQUE PELO STATUS
   //
   // 1 = Disponível.
   // 0 = Indisponível.
-  //
-  // Indisponível não significa necessariamente
-  // em uso, vencida ou descartada.
   // ====================================================
 
-  const estoqueApiFiltrado = useMemo(() => {
-    return estoqueAtualApi.filter((registro) => {
-      if (filtros.status === "Todos") {
-        return true;
+  const estoqueApiFiltrado =
+    useMemo(() => {
+      if (
+        filtros.tipo !== "Todos"
+      ) {
+        return [];
       }
 
-      if (filtros.status === "Disponível") {
-        return (
-          registro.estoque_status ===
-          STATUS_ESTOQUE.DISPONIVEL
-        );
-      }
+      return estoqueAtualApi.filter(
+        (registro) => {
+          if (
+            filtros.status === "Todos"
+          ) {
+            return true;
+          }
 
-      if (filtros.status === "Indisponível") {
-        return (
-          registro.estoque_status ===
-          STATUS_ESTOQUE.INDISPONIVEL
-        );
-      }
+          if (
+            filtros.status === "Disponível"
+          ) {
+            return (
+              registro.estoque_status ===
+              STATUS_ESTOQUE.DISPONIVEL
+            );
+          }
 
-      return false;
-    });
+          if (
+            filtros.status === "Indisponível"
+          ) {
+            return (
+              registro.estoque_status ===
+              STATUS_ESTOQUE.INDISPONIVEL
+            );
+          }
 
-  }, [
-    estoqueAtualApi,
-    filtros.status,
-  ]);
+          return false;
+        }
+      );
 
-  // ====================================================
-  // CALCULAR INDICADORES DO MODO MOCK
-  // ====================================================
-
-  const resumoMock = useMemo(
-    () =>
-      calcularResumoEstoque(
-        bolsasMockFiltradas
-      ),
-
-    [bolsasMockFiltradas]
-  );
-
-  // ====================================================
-  // CALCULAR INDICADORES DO ESTOQUE ATUAL REAL
-  // ====================================================
-
-  const resumoApi = useMemo(
-    () =>
-      calcularResumoEstoqueApi(
-        estoqueApiFiltrado
-      ),
-
-    [estoqueApiFiltrado]
-  );
+    }, [
+      estoqueAtualApi,
+      filtros.status,
+      filtros.tipo,
+    ]);
 
   // ====================================================
-  // CALCULAR REGISTROS COM SAÍDA
-  //
-  // Considera todos os registros com data de entrada
-  // no período selecionado.
+  // CALCULAR INDICADORES DA BASE LOCAL
   // ====================================================
 
-  const resumoApiPorPeriodo = useMemo(
-    () =>
-      calcularResumoEstoqueApi(
-        registrosApiPorPeriodo
-      ),
+  const resumoLocal =
+    useMemo(
+      () =>
+        calcularResumoEstoque(
+          bolsasLocaisFiltradas
+        ),
 
-    [registrosApiPorPeriodo]
-  );
-
-  // ====================================================
-  // GRÁFICO POR TIPO SANGUÍNEO - MODO MOCK
-  // ====================================================
-
-  const dadosGraficoMock = useMemo(
-    () =>
-      calcularEstoquePorTipo(
-        bolsasMockFiltradas
-      ),
-
-    [bolsasMockFiltradas]
-  );
+      [
+        bolsasLocaisFiltradas,
+      ]
+    );
 
   // ====================================================
-  // GRÁFICO POR DATA DE ENTRADA - MODO REAL
+  // CALCULAR INDICADORES DA API
   // ====================================================
 
-  const dadosGraficoApi = useMemo(
-    () =>
-      agruparEntradasPorData(
-        estoqueApiFiltrado
-      ),
+  const resumoApi =
+    useMemo(
+      () =>
+        calcularResumoEstoqueApi(
+          estoqueApiFiltrado
+        ),
 
-    [estoqueApiFiltrado]
-  );
+      [
+        estoqueApiFiltrado,
+      ]
+    );
+
+  // ====================================================
+  // CALCULAR REGISTROS POR PERÍODO DE ENTRADA
+  // ====================================================
+
+  const resumoApiPorPeriodo =
+    useMemo(
+      () =>
+        calcularResumoEstoqueApi(
+          registrosApiPorPeriodo
+        ),
+
+      [
+        registrosApiPorPeriodo,
+      ]
+    );
+
+  // ====================================================
+  // GRÁFICO POR TIPO SANGUÍNEO
+  // ====================================================
+
+  const dadosGraficoLocal =
+    useMemo(
+      () =>
+        calcularEstoquePorTipo(
+          bolsasLocaisFiltradas
+        ),
+
+      [
+        bolsasLocaisFiltradas,
+      ]
+    );
+
+  // ====================================================
+  // GRÁFICO POR DATA DE ENTRADA
+  // ====================================================
+
+  const dadosGraficoApi =
+    useMemo(
+      () =>
+        agruparEntradasPorData(
+          estoqueApiFiltrado
+        ),
+
+      [
+        estoqueApiFiltrado,
+      ]
+    );
 
   // ====================================================
   // SEGMENTOS DO GRÁFICO DE ROSCA
   // ====================================================
 
   const segmentosGrafico: SegmentoGrafico[] =
-    USAR_MOCK
+    consultarBaseLocal
+
       ? [
           {
             nome: "Disponíveis",
+
             cor: "#870D16",
-            quantidade: resumoMock.disponiveis,
+
+            quantidade:
+              resumoLocal.disponiveis,
           },
+
           {
             nome: "A vencer",
+
             cor: "#EFC46F",
-            quantidade: resumoMock.aVencer,
+
+            quantidade:
+              resumoLocal.aVencer,
           },
+
           {
             nome: "Em uso",
+
             cor: "#E52A37",
-            quantidade: resumoMock.emUso,
+
+            quantidade:
+              resumoLocal.emUso,
           },
+
           {
             nome: "Vencidas",
+
             cor: "#FFC7CC",
-            quantidade: resumoMock.vencidas,
+
+            quantidade:
+              resumoLocal.vencidas,
           },
         ]
+
       : [
           {
             nome: "Disponíveis",
+
             cor: "#870D16",
-            quantidade: resumoApi.disponiveis,
+
+            quantidade:
+              resumoApi.disponiveis,
           },
+
           {
             nome: "Indisponíveis",
+
             cor: "#EFC46F",
-            quantidade: resumoApi.indisponiveis,
+
+            quantidade:
+              resumoApi.indisponiveis,
           },
         ];
 
@@ -1136,48 +1477,78 @@ export default function RelatoriosEstoquePage() {
   // ====================================================
 
   const indicadores: Indicador[] =
-    USAR_MOCK
+    consultarBaseLocal
+
       ? [
           {
-            titulo: "Total de bolsas no estoque",
-            valor: resumoMock.total,
+            titulo:
+              "Total de bolsas no estoque",
+
+            valor:
+              resumoLocal.total,
           },
+
           {
-            titulo: "Disponíveis",
-            valor: resumoMock.disponiveis,
+            titulo:
+              "Disponíveis",
+
+            valor:
+              resumoLocal.disponiveis,
           },
+
           {
-            titulo: "A vencer",
-            valor: resumoMock.aVencer,
+            titulo:
+              "A vencer",
+
+            valor:
+              resumoLocal.aVencer,
           },
+
           {
-            titulo: "Em uso",
-            valor: resumoMock.emUso,
+            titulo:
+              "Em uso",
+
+            valor:
+              resumoLocal.emUso,
           },
+
           {
-            titulo: "Vencidas",
-            valor: resumoMock.vencidas,
+            titulo:
+              "Vencidas",
+
+            valor:
+              resumoLocal.vencidas,
           },
         ]
+
       : [
           {
-            titulo: "Total de bolsas no estoque",
-            valor: resumoApi.totalEstoqueAtual,
+            titulo:
+              "Total de bolsas no estoque",
+
+            valor:
+              resumoApi.totalEstoqueAtual,
           },
+
           {
-            titulo: "Disponíveis",
-            valor: resumoApi.disponiveis,
+            titulo:
+              "Disponíveis",
+
+            valor:
+              resumoApi.disponiveis,
           },
+
           {
-            titulo: "Indisponíveis",
-            valor: resumoApi.indisponiveis,
+            titulo:
+              "Indisponíveis",
+
+            valor:
+              resumoApi.indisponiveis,
           },
         ];
 
   // ====================================================
-  // INFORMAÇÕES CLÍNICAS INDISPONÍVEIS
-  //
-  // Não apresenta zero quando não existe informação.
+  // INFORMAÇÕES CLÍNICAS INDISPONÍVEIS NA API
   // ====================================================
 
   const indicadoresIndisponiveis = [
@@ -1187,9 +1558,37 @@ export default function RelatoriosEstoquePage() {
   ];
 
   // ====================================================
+  // INDICADORES POR PERÍODO DE ENTRADA
+  // ====================================================
+
+  const indicadoresPorPeriodo: Indicador[] = [
+    {
+      titulo:
+        "Total de registros",
+
+      valor:
+        resumoApiPorPeriodo.totalRegistros,
+    },
+
+    {
+      titulo:
+        "Permanecem no estoque",
+
+      valor:
+        resumoApiPorPeriodo.totalEstoqueAtual,
+    },
+
+    {
+      titulo:
+        "Com saída registrada",
+
+      valor:
+        resumoApiPorPeriodo.saidasRegistradas,
+    },
+  ];
+
+  // ====================================================
   // GERAR RELATÓRIO
-  //
-  // Aplica os filtros selecionados pelo usuário.
   // ====================================================
 
   function gerarRelatorio(
@@ -1204,9 +1603,10 @@ export default function RelatoriosEstoquePage() {
     setFiltros({
       periodo,
 
-      tipo: USAR_MOCK
-        ? tipo
-        : "Todos",
+      tipo:
+        consultarBaseLocal
+          ? tipo
+          : "Todos",
 
       status,
     });
@@ -1234,83 +1634,113 @@ export default function RelatoriosEstoquePage() {
     );
   }
 
-  const existemFiltros =
-    periodo !== "Todos" ||
-    tipo !== "Todos" ||
-    status !== "Todos" ||
-    filtros.periodo !== "Todos" ||
-    filtros.tipo !== "Todos" ||
-    filtros.status !== "Todos";
+  // ====================================================
+  // ALTERAR FONTE DO RELATÓRIO
+  // ====================================================
 
-  const quantidadeRegistros =
-    USAR_MOCK
-      ? bolsasMockFiltradas.length
-      : estoqueApiFiltrado.length;
+  function alterarFonteRelatorio(
+    fonte: FonteRelatorio
+  ) {
+    setFonteRelatorio(
+      fonte
+    );
 
-  const dadosGrafico =
-    USAR_MOCK
-      ? dadosGraficoMock
-      : dadosGraficoApi;
-
-  const tituloPeriodoAplicado =
-    filtros.periodo === "Todos"
-      ? "Todo o período"
-      : `Últimos ${filtros.periodo} dias`;
+    limparFiltros();
+  }
 
   // ====================================================
-  // PROTEGER A INTERFACE DURANTE A VERIFICAÇÃO
-  // DA SESSÃO E O REDIRECIONAMENTO.
-  //
-  // Todos os hooks são executados antes deste retorno.
+  // IDENTIFICAR FILTROS SELECIONADOS OU APLICADOS
+  // ====================================================
+
+  const existemFiltros =
+    periodo !== "Todos" ||
+
+    tipo !== "Todos" ||
+
+    status !== "Todos" ||
+
+    filtros.periodo !== "Todos" ||
+
+    filtros.tipo !== "Todos" ||
+
+    filtros.status !== "Todos";
+
+  // ====================================================
+  // QUANTIDADE DE REGISTROS DO RELATÓRIO
+  // ====================================================
+
+  const quantidadeRegistros =
+    consultarBaseLocal
+      ? bolsasLocaisFiltradas.length
+      : estoqueApiFiltrado.length;
+
+  // ====================================================
+  // SELECIONAR DADOS DO GRÁFICO
+  // ====================================================
+
+  const dadosGrafico =
+    consultarBaseLocal
+      ? dadosGraficoLocal
+      : dadosGraficoApi;
+
+  // ====================================================
+  // PROTEGER INTERFACE
   // ====================================================
 
   if (
     !USAR_MOCK &&
-    (!noNavegador || !possuiSessao)
+    (
+      !noNavegador ||
+      !possuiSessao
+    )
   ) {
     return null;
   }
 
   // ====================================================
   // INTERFACE DA PÁGINA
-  //
-  // Sem identificação da origem dos dados.
-  // Sem botão de atualização manual.
-  // Sem mensagens técnicas sobre integração.
   // ====================================================
 
   return (
     <div className="flex min-h-screen bg-cinza-azulado">
 
-      {/* SIDEBAR COMPARTILHADA DA BIA */}
+      {/* ==============================================
+          SIDEBAR COMPARTILHADA
+          ============================================== */}
 
       <Sidebar
         itens={MENU_ESTOQUE}
         usuario={usuarioEstoque}
       />
 
-      {/* CONTEÚDO PRINCIPAL */}
+      {/* ==============================================
+          CONTEÚDO PRINCIPAL
+          ============================================== */}
 
       <main className="min-w-0 flex-1 px-10 py-12">
 
-        {/* ========================================
+        {/* ============================================
             TÍTULO
-            ======================================== */}
+            ============================================ */}
 
         <h1 className="mb-7 text-2xl font-bold text-azul-1">
+
           Relatórios
+
         </h1>
 
-        {/* ========================================
+        {/* ============================================
             ABAS DE NAVEGAÇÃO
-            ======================================== */}
+            ============================================ */}
 
         <div className="mb-8 flex gap-6">
 
           {/* ABA ESTOQUE ATIVA */}
 
           <span className="border-b-[3px] border-azul-1 pb-2 text-lg font-bold text-azul-1">
+
             Estoque
+
           </span>
 
           {/* ABA TRANSAÇÕES */}
@@ -1319,21 +1749,71 @@ export default function RelatoriosEstoquePage() {
             href="/admin/estoque/relatorios/transacoes"
             className="pb-2 text-lg font-semibold text-[#71819B] hover:text-azul-1"
           >
+
             Transações
+
           </Link>
 
         </div>
 
-        {/* ========================================
+        {/* ============================================
+            SELEÇÃO DO CONJUNTO DE DADOS
+            ============================================ */}
+
+        {USAR_DEMONSTRACAO && (
+
+          <div className="mb-8 flex items-center gap-4">
+
+            <label
+              htmlFor="fonteRelatorio"
+              className="text-sm font-semibold text-azul-1"
+            >
+
+              Base do relatório
+
+            </label>
+
+            <select
+              id="fonteRelatorio"
+              value={fonteRelatorio}
+              onChange={(evento) =>
+                alterarFonteRelatorio(
+                  evento.target.value as FonteRelatorio
+                )
+              }
+              className="rounded-md border border-gray-300 bg-card px-4 py-3 text-sm text-preto"
+            >
+
+              <option value="complementar">
+
+                Dados de exemplo
+
+              </option>
+
+              <option value="api">
+
+                Estoque cadastrado
+
+              </option>
+
+            </select>
+
+          </div>
+
+        )}
+
+        {/* ============================================
             FILTROS DO RELATÓRIO
-            ======================================== */}
+            ============================================ */}
 
         <form
           onSubmit={gerarRelatorio}
-          className="mb-8 grid grid-cols-[1fr_1fr_1fr_auto] items-end gap-6"
+          className="mb-10 grid grid-cols-[1fr_1fr_1fr_auto] items-end gap-6"
         >
 
-          {/* PERÍODO */}
+          {/* ==========================================
+              PERÍODO
+              ========================================== */}
 
           <div>
 
@@ -1341,39 +1821,53 @@ export default function RelatoriosEstoquePage() {
               htmlFor="periodo"
               className="mb-3 block text-lg font-semibold text-azul-1"
             >
+
               Período
+
             </label>
 
             <select
               id="periodo"
               value={periodo}
               onChange={(evento) =>
-                setPeriodo(evento.target.value)
+                setPeriodo(
+                  evento.target.value
+                )
               }
               className="w-full rounded-md border border-gray-300 bg-card px-3 py-3 text-sm text-preto"
             >
 
               <option value="7">
+
                 Últimos 7 dias
+
               </option>
 
               <option value="30">
+
                 Últimos 30 dias
+
               </option>
 
               <option value="90">
+
                 Últimos 90 dias
+
               </option>
 
               <option value="Todos">
+
                 Todo o período
+
               </option>
 
             </select>
 
           </div>
 
-          {/* TIPO SANGUÍNEO */}
+          {/* ==========================================
+              TIPO SANGUÍNEO
+              ========================================== */}
 
           <div>
 
@@ -1381,38 +1875,55 @@ export default function RelatoriosEstoquePage() {
               htmlFor="tipoSanguineo"
               className="mb-3 block text-lg font-semibold text-azul-1"
             >
+
               Tipo sanguíneo
+
             </label>
 
             <select
               id="tipoSanguineo"
               value={tipo}
-              disabled={!USAR_MOCK}
+              disabled={
+                !consultarBaseLocal
+              }
               onChange={(evento) =>
-                setTipo(evento.target.value)
+                setTipo(
+                  evento.target.value
+                )
               }
               className="w-full rounded-md border border-gray-300 bg-card px-3 py-3 text-sm text-preto disabled:cursor-not-allowed disabled:opacity-50"
             >
 
               <option value="Todos">
+
                 Todos
+
               </option>
 
-              {USAR_MOCK &&
-                DISTRIBUICAO_ESTOQUE.map((item) => (
-                  <option
-                    key={item.tipo}
-                    value={item.tipo}
-                  >
-                    {item.tipo}
-                  </option>
-                ))}
+              {consultarBaseLocal &&
+
+                DISTRIBUICAO_ESTOQUE.map(
+                  (item) => (
+
+                    <option
+                      key={item.tipo}
+                      value={item.tipo}
+                    >
+
+                      {item.tipo}
+
+                    </option>
+
+                  )
+                )}
 
             </select>
 
           </div>
 
-          {/* STATUS */}
+          {/* ==========================================
+              STATUS
+              ========================================== */}
 
           <div>
 
@@ -1420,40 +1931,54 @@ export default function RelatoriosEstoquePage() {
               htmlFor="status"
               className="mb-3 block text-lg font-semibold text-azul-1"
             >
+
               Status
+
             </label>
 
             <select
               id="status"
               value={status}
               onChange={(evento) =>
-                setStatus(evento.target.value)
+                setStatus(
+                  evento.target.value
+                )
               }
               className="w-full rounded-md border border-gray-300 bg-card px-3 py-3 text-sm text-preto"
             >
 
               <option value="Todos">
+
                 Todos
+
               </option>
 
               <option value="Disponível">
+
                 Disponível
+
               </option>
 
-              {USAR_MOCK ? (
+              {consultarBaseLocal ? (
 
                 <>
 
                   <option value="A vencer">
+
                     A vencer
+
                   </option>
 
                   <option value="Em uso">
+
                     Em uso
+
                   </option>
 
                   <option value="Vencida">
+
                     Vencida
+
                   </option>
 
                 </>
@@ -1461,7 +1986,9 @@ export default function RelatoriosEstoquePage() {
               ) : (
 
                 <option value="Indisponível">
+
                   Indisponível
+
                 </option>
 
               )}
@@ -1470,76 +1997,53 @@ export default function RelatoriosEstoquePage() {
 
           </div>
 
-          {/* BOTÃO COMPARTILHADO DA BIA */}
+          {/* ==========================================
+              BOTÕES DO RELATÓRIO
+              ========================================== */}
 
-          <Button
-            type="submit"
-            variante="secundario"
-            tamanho="sm"
-            className="h-[46px] px-5 text-sm"
-            disabled={!dadosCarregados}
-          >
-            Gerar relatório
-          </Button>
+          <div className="flex items-center gap-3">
 
-        </form>
+            {/* GERAR RELATÓRIO */}
 
-        {/* ========================================
-            RESUMO DOS FILTROS APLICADOS
-            ======================================== */}
+            <Button
+              type="submit"
+              variante="secundario"
+              tamanho="sm"
+              className="h-[46px] px-5 text-sm"
+              disabled={
+                !dadosCarregados
+              }
+            >
 
-        <div className="mb-10 flex items-center justify-between gap-5">
+              Gerar relatório
 
-          <div className="text-sm text-gray-600">
+            </Button>
 
-            <p>
+            {/* LIMPAR FILTROS */}
 
-              Período aplicado:{" "}
+            {existemFiltros && (
 
-              <span className="font-semibold text-azul-1">
-                {tituloPeriodoAplicado}
-              </span>
+              <Button
+                type="button"
+                variante="voltar"
+                tamanho="sm"
+                className="h-[46px] px-5 text-sm"
+                onClick={limparFiltros}
+              >
 
-            </p>
+                Limpar filtros
 
-            <p className="mt-1">
+              </Button>
 
-              Status aplicado:{" "}
-
-              <span className="font-semibold text-azul-1">
-                {filtros.status}
-              </span>
-
-              {" | Tipo sanguíneo: "}
-
-              <span className="font-semibold text-azul-1">
-                {USAR_MOCK
-                  ? filtros.tipo
-                  : "—"}
-              </span>
-
-            </p>
+            )}
 
           </div>
 
-          {existemFiltros && (
+        </form>
 
-            <Button
-              type="button"
-              variante="voltar"
-              tamanho="sm"
-              onClick={limparFiltros}
-            >
-              Limpar filtros
-            </Button>
-
-          )}
-
-        </div>
-
-        {/* ========================================
+        {/* ============================================
             ERRO NA CONSULTA
-            ======================================== */}
+            ============================================ */}
 
         {erroApi && (
 
@@ -1547,158 +2051,138 @@ export default function RelatoriosEstoquePage() {
             role="alert"
             className="mb-8 text-sm text-red-800"
           >
+
             {erroApi}
+
           </p>
 
         )}
 
-        {/* ========================================
+        {/* ============================================
             INDICADORES DO ESTOQUE ATUAL
-            ======================================== */}
+            ============================================ */}
 
         <section
           className={`mb-10 grid gap-3 ${
-            USAR_MOCK
+            consultarBaseLocal
               ? "grid-cols-5"
               : "grid-cols-3"
           }`}
         >
 
-          {indicadores.map((indicador) => (
+          {indicadores.map(
+            (indicador) => (
 
-            <div
-              key={indicador.titulo}
-              className="flex min-h-[100px] flex-col justify-between bg-card p-5"
-            >
+              <CardIndicador
+                key={indicador.titulo}
+                titulo={indicador.titulo}
+                valor={indicador.valor}
+                carregado={dadosCarregados}
+              />
 
-              <h2 className="text-sm font-medium text-gray-800">
-                {indicador.titulo}
-              </h2>
-
-              <p className="text-4xl font-bold text-vermelho-1">
-
-                {dadosCarregados
-                  ? indicador.valor
-                  : "—"}
-
-              </p>
-
-            </div>
-
-          ))}
+            )
+          )}
 
         </section>
 
-        {/* ========================================
-            INDICADORES COMPLEMENTARES
-            ======================================== */}
+        {/* ============================================
+            INDICADORES COMPLEMENTARES INDISPONÍVEIS
+            ============================================ */}
 
-        {!USAR_MOCK && (
+        {!consultarBaseLocal && (
 
           <section className="mb-10 grid grid-cols-3 gap-3">
 
-            {indicadoresIndisponiveis.map((titulo) => (
+            {indicadoresIndisponiveis.map(
+              (titulo) => (
 
-              <div
-                key={titulo}
-                className="flex min-h-[100px] flex-col justify-between bg-card p-5"
-              >
+                <CardIndicador
+                  key={titulo}
+                  titulo={titulo}
+                  valor="—"
+                  carregado={true}
+                  cor="text-gray-400"
+                />
 
-                <h2 className="text-sm font-medium text-gray-800">
-                  {titulo}
-                </h2>
+              )
+            )}
 
-                <p className="text-4xl font-bold text-gray-400">
-                  —
-                </p>
+          </section>
+
+        )}
+
+        {/* ============================================
+            REGISTROS POR PERÍODO DE ENTRADA
+            ============================================ */}
+
+        {!USAR_MOCK &&
+          !consultarBaseLocal && (
+
+            <section className="mb-10">
+
+              <h2 className="mb-4 text-lg font-semibold text-azul-1">
+
+                Registros por período de entrada
+
+              </h2>
+
+              <div className="grid grid-cols-3 gap-3">
+
+                {indicadoresPorPeriodo.map(
+                  (indicador) => (
+
+                    <div
+                      key={indicador.titulo}
+                      className="flex min-h-[100px] flex-col justify-between bg-card p-5"
+                    >
+
+                      <h3 className="text-sm font-medium text-gray-800">
+
+                        {indicador.titulo}
+
+                      </h3>
+
+                      <p className="text-3xl font-bold text-azul-1">
+
+                        {dadosApiCarregados
+                          ? indicador.valor
+                          : "—"}
+
+                      </p>
+
+                    </div>
+
+                  )
+                )}
 
               </div>
 
-            ))}
+              <p className="mt-3 text-xs text-gray-600">
 
-          </section>
+                Considera o período de entrada das bolsas,
+                independentemente do status selecionado.
 
-        )}
+              </p>
 
-        {/* ========================================
-            REGISTROS POR PERÍODO DE ENTRADA
+            </section>
 
-            Inclui registros atuais e aqueles com saída.
+          )}
 
-            Não aplica o filtro de disponibilidade
-            atual aos registros históricos.
-            ======================================== */}
-
-        {!USAR_MOCK && (
-
-          <section className="mb-10">
-
-            <h2 className="mb-4 text-lg font-semibold text-azul-1">
-              Registros por período de entrada
-            </h2>
-
-            <div className="grid grid-cols-3 gap-3">
-
-              {[
-                {
-                  titulo: "Total de registros",
-                  valor: resumoApiPorPeriodo.totalRegistros,
-                },
-                {
-                  titulo: "Permanecem no estoque",
-                  valor: resumoApiPorPeriodo.totalEstoqueAtual,
-                },
-                {
-                  titulo: "Com saída registrada",
-                  valor: resumoApiPorPeriodo.saidasRegistradas,
-                },
-              ].map((indicador) => (
-
-                <div
-                  key={indicador.titulo}
-                  className="flex min-h-[100px] flex-col justify-between bg-card p-5"
-                >
-
-                  <h3 className="text-sm font-medium text-gray-800">
-                    {indicador.titulo}
-                  </h3>
-
-                  <p className="text-3xl font-bold text-azul-1">
-
-                    {dadosCarregados
-                      ? indicador.valor
-                      : "—"}
-
-                  </p>
-
-                </div>
-
-              ))}
-
-            </div>
-
-            <p className="mt-3 text-xs text-gray-600">
-              Considera o período de entrada das bolsas,
-              independentemente do status selecionado.
-            </p>
-
-          </section>
-
-        )}
-
-        {/* ========================================
+        {/* ============================================
             GRÁFICOS DO RELATÓRIO
-            ======================================== */}
+            ============================================ */}
 
         <section className="grid grid-cols-[1fr_2fr] gap-4">
 
-          {/* GRÁFICO DE ROSCA */}
+          {/* ==========================================
+              GRÁFICO DE ROSCA
+              ========================================== */}
 
           <div className="rounded-lg bg-card px-5 py-7 shadow-sm">
 
             <h2 className="mb-6 text-center text-sm font-semibold text-preto">
 
-              {USAR_MOCK
+              {consultarBaseLocal
                 ? "Status das bolsas"
                 : "Disponibilidade das bolsas"}
 
@@ -1709,13 +2193,17 @@ export default function RelatoriosEstoquePage() {
               <>
 
                 <GraficoRosca
-                  segmentos={segmentosGrafico}
+                  segmentos={
+                    segmentosGrafico
+                  }
                 />
 
                 {quantidadeRegistros === 0 && (
 
                   <p className="mt-5 text-center text-xs text-gray-500">
+
                     Nenhuma bolsa encontrada.
+
                   </p>
 
                 )}
@@ -1739,19 +2227,21 @@ export default function RelatoriosEstoquePage() {
 
           </div>
 
-          {/* GRÁFICO DE BARRAS */}
+          {/* ==========================================
+              GRÁFICO DE BARRAS
+              ========================================== */}
 
           <div className="min-w-0 bg-card px-7 py-7">
 
             <h2 className="mb-6 text-sm font-semibold text-preto">
 
-              {USAR_MOCK
+              {consultarBaseLocal
                 ? "Estoque por tipo sanguíneo"
                 : "Estoque atual por data de entrada"}
 
             </h2>
 
-            <div className="mt-10">
+            <div className="mt-4">
 
               {dadosCarregados ? (
 
@@ -1780,25 +2270,25 @@ export default function RelatoriosEstoquePage() {
 
         </section>
 
-        {/* ========================================
+        {/* ============================================
             ORIENTAÇÃO SOBRE DISPONIBILIDADE
+            ============================================ */}
 
-            Mantém somente uma informação funcional,
-            necessária à interpretação do relatório.
-            ======================================== */}
+        {!USAR_MOCK &&
+          !consultarBaseLocal && (
 
-        {!USAR_MOCK && (
+            <p className="mt-4 text-xs text-gray-600">
 
-          <p className="mt-4 text-xs text-gray-600">
-            A disponibilidade no estoque não substitui
-            a avaliação clínica das bolsas.
-          </p>
+              A disponibilidade no estoque não substitui
+              a avaliação clínica das bolsas.
 
-        )}
+            </p>
 
-        {/* ========================================
-            BOTÃO VOLTAR PADRONIZADO DA BIA
-            ======================================== */}
+          )}
+
+        {/* ============================================
+            BOTÃO VOLTAR
+            ============================================ */}
 
         <div className="mt-10 flex justify-end">
 
@@ -1808,7 +2298,9 @@ export default function RelatoriosEstoquePage() {
             tamanho="md"
             className="min-w-32"
           >
+
             Voltar
+
           </ButtonLink>
 
         </div>
