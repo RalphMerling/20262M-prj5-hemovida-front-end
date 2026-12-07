@@ -1,9 +1,3 @@
-
-// ======================================================
-// HEMOVIDA - MS2 ESTOQUE
-// Base compartilhada de transações simuladas
-// ======================================================
-
 import {
   obterDataHoje,
   adicionarDias,
@@ -28,9 +22,14 @@ import {
 import {
   obterIdsBolsasReservadas,
   bolsaReservadaEmSolicitacao,
+  type OrigemReserva,
 } from "./reservas";
 
+import { USAR_MOCK } from "@/services/api";
+import { lerSessao } from "@/auth/sessao";
+
 // ======================================================
+// HEMOVIDA - MS2 ESTOQUE
 // TIPOS DE DADOS
 // ======================================================
 
@@ -64,6 +63,7 @@ export type BolsaTransacao = {
 export type Transacao = {
   id: string;
   data: string;
+  dataConclusao?: string;
   tipo: TipoTransacao;
   movimentacao: TipoMovimentacao;
   status: StatusTransacao;
@@ -107,6 +107,8 @@ export type DadosEdicaoTransacao = {
   solicitante?: string;
   hospital?: string;
   observacoes?: string;
+  status?: "Pendente" | "Entregue";
+  idsBolsas?: string[];
 };
 
 export type ResumoTransacoes = {
@@ -125,12 +127,19 @@ export type MovimentoBolsa = {
   responsavel: string;
 };
 
+export type BaseEdicaoTransacoes = {
+  bolsas: Bolsa[];
+  transacoes: Transacao[];
+};
+
 type AlteracaoTransacao = {
-  status?: "Cancelada";
+  status?: StatusTransacao;
   doadorId?: string;
   solicitante?: string;
   hospital?: string;
   observacoes?: string;
+  bolsas?: BolsaTransacao[];
+  dataConclusao?: string;
 };
 
 type AlteracoesTransacoes = Record<
@@ -145,7 +154,7 @@ type EstadoTransacoes = {
 };
 
 // ======================================================
-// ARMAZENAMENTO DA SIMULAÇÃO
+// ARMAZENAMENTO
 // ======================================================
 
 const CHAVE_TRANSACOES =
@@ -154,11 +163,14 @@ const CHAVE_TRANSACOES =
 const CHAVE_TRANSACOES_ANTIGA =
   "hemovida.ms2.transacoes.alteracoes.v1";
 
+const CHAVE_TRANSACOES_DEMONSTRACAO =
+  "hemovida.ms2.transacoes.demonstracao.estado.v1";
+
 export const EVENTO_TRANSACOES_ALTERADAS =
   "hemovida:ms2:transacoes-alteradas";
 
 // ======================================================
-// HOSPITAIS E RESPONSÁVEIS SIMULADOS
+// HOSPITAIS E RESPONSÁVEIS
 // ======================================================
 
 const hospitais = [
@@ -225,8 +237,34 @@ function converterParaEstoque(
   };
 }
 
+function podeAlterarOrigem(
+  origem: OrigemReserva
+): boolean {
+  if (typeof window === "undefined") {
+    return false;
+  }
+
+  if (origem === "mock") {
+    return USAR_MOCK;
+  }
+
+  if (USAR_MOCK) {
+    return false;
+  }
+
+  const sessao = lerSessao();
+
+  return Boolean(
+    sessao?.token &&
+      (
+        sessao.perfil === "ADMIN" ||
+        sessao.perfil === "GESTOR_ESTOQUE"
+      )
+  );
+}
+
 // ======================================================
-// CRIAR TRANSAÇÃO SIMULADA
+// CRIAR TRANSAÇÃO
 // ======================================================
 
 function criarTransacao(
@@ -274,7 +312,7 @@ function criarTransacao(
 
     observacoes:
       tipo === "Saída por descarte"
-        ? "Descarte simulado de bolsa vencida."
+        ? "Descarte de bolsa vencida."
         : "",
   };
 }
@@ -298,10 +336,7 @@ function ordenarTransacoes(
 }
 
 // ======================================================
-// GERAR TRANSAÇÕES INICIAIS SIMULADAS
-//
-// Preserva as 46 bolsas originais e as seis
-// bolsas históricas.
+// GERAR TRANSAÇÕES INICIAIS
 // ======================================================
 
 export function criarTransacoesSimuladas(
@@ -493,14 +528,7 @@ export function criarTransacoesSimuladas(
 }
 
 // ======================================================
-// DOAÇÕES COMPLEMENTARES DA DEMONSTRAÇÃO
-//
-// IDs fixos, independentes da data-base da sessão.
-//
-// Cada doação representa uma entrada de uma bolsa.
-//
-// Os registros somente ficam disponíveis quando
-// a respectiva data é alcançada.
+// DOAÇÕES COMPLEMENTARES
 // ======================================================
 
 const PLANO_DOACOES: {
@@ -530,14 +558,6 @@ const TIPOS_DOACOES: TipoSanguineo[] = [
 
 // ======================================================
 // GERAR DOAÇÕES COMPLEMENTARES
-//
-// IDs reservados:
-//
-// Bolsas: BOL-1001 até BOL-1032
-// Transações: TR-1001 até TR-1032
-// Doadores: DOA-1001 até DOA-1032
-//
-// Não altera os identificadores anteriores.
 // ======================================================
 
 function criarDoacoesComplementares(): Transacao[] {
@@ -580,16 +600,6 @@ function criarDoacoesComplementares(): Transacao[] {
   );
 }
 
-// ======================================================
-// OBTER DOAÇÕES COMPLEMENTARES ATÉ A DATA ATUAL
-//
-// Não duplica IDs eventualmente utilizados por
-// registros manuais anteriores.
-//
-// Não exclui a entrada de uma bolsa que tenha
-// sido posteriormente descartada.
-// ======================================================
-
 function obterDoacoesComplementares(
   estado: EstadoTransacoes,
   dataReferencia: string
@@ -625,7 +635,7 @@ function obterDoacoesComplementares(
 }
 
 // ======================================================
-// CRIAR ESTADO INICIAL
+// ESTADO INICIAL
 // ======================================================
 
 function criarEstadoInicial(
@@ -639,7 +649,7 @@ function criarEstadoInicial(
 }
 
 // ======================================================
-// LER ESTADO ARMAZENADO NA SESSÃO
+// LER ESTADO DAS TRANSAÇÕES
 // ======================================================
 
 function lerEstadoTransacoes(
@@ -699,6 +709,7 @@ function lerEstadoTransacoes(
       ) {
         return {
           ...estadoInicial,
+
           alteracoes:
             alteracoes as AlteracoesTransacoes,
         };
@@ -712,13 +723,13 @@ function lerEstadoTransacoes(
 }
 
 // ======================================================
-// SALVAR ESTADO DA SIMULAÇÃO
+// SALVAR ESTADO DAS TRANSAÇÕES
 // ======================================================
 
 function salvarEstadoTransacoes(
   estado: EstadoTransacoes
 ): boolean {
-  if (typeof window === "undefined") {
+  if (!podeAlterarOrigem("mock")) {
     return false;
   }
 
@@ -759,13 +770,33 @@ function aplicarAlteracaoTransacao(
   const ehSaidaHospital =
     transacao.tipo === "Saída para Hospital";
 
+  const bolsas =
+    alteracao.bolsas ?? transacao.bolsas;
+
+  const primeiraBolsa = bolsas[0];
+
   return {
     ...transacao,
 
     status:
-      alteracao.status === "Cancelada"
-        ? "Cancelada"
+      alteracao.status === "Cancelada" ||
+      alteracao.status === "Entregue"
+        ? alteracao.status
         : transacao.status,
+
+    bolsas,
+
+    bolsa:
+      primeiraBolsa?.id ??
+      transacao.bolsa,
+
+    tipoSanguineo:
+      primeiraBolsa?.tipoSanguineo ??
+      transacao.tipoSanguineo,
+
+    dataConclusao:
+      alteracao.dataConclusao ??
+      transacao.dataConclusao,
 
     doadorId:
       ehEntrada &&
@@ -794,12 +825,6 @@ function aplicarAlteracaoTransacao(
 
 // ======================================================
 // COMBINAR TRANSAÇÕES
-//
-// Inclui:
-// - Transações originais.
-// - Doações complementares até a data atual.
-// - Transações cadastradas manualmente.
-// - Alterações e cancelamentos.
 // ======================================================
 
 function montarTransacoes(
@@ -853,13 +878,7 @@ export function obterTransacoes(
 }
 
 // ======================================================
-// OBTER MOVIMENTAÇÕES NOVAS DO ESTOQUE
-//
-// As doações complementares entram antes das
-// movimentações cadastradas manualmente.
-//
-// Isso permite descartar uma bolsa complementar
-// sem que ela reapareça no estoque.
+// OBTER MOVIMENTAÇÕES DO ESTOQUE
 // ======================================================
 
 function obterMovimentacoesNovas(
@@ -868,17 +887,81 @@ function obterMovimentacoesNovas(
 ): MovimentacaoEstoque[] {
   const movimentacoes: MovimentacaoEstoque[] = [];
 
+  const transacoesOriginais =
+    criarTransacoesSimuladas(
+      estado.dataBase
+    );
+
+  const originaisConcluidas =
+    transacoesOriginais
+      .filter(
+        (transacao) =>
+          transacao.status === "Pendente"
+      )
+      .map(
+        (transacao) =>
+          aplicarAlteracaoTransacao(
+            transacao,
+            estado.alteracoes[transacao.id]
+          )
+      )
+      .filter(
+        (transacao) =>
+          transacao.status === "Entregue"
+      );
+
   const novasMovimentacoes = [
     ...obterDoacoesComplementares(
       estado,
       dataReferencia
     ),
 
-    ...estado.novas,
-  ];
+    ...estado.novas.map(
+      (transacao) =>
+        aplicarAlteracaoTransacao(
+          transacao,
+          estado.alteracoes[transacao.id]
+        )
+    ),
+
+    ...originaisConcluidas,
+  ].sort(
+    (a, b) => {
+      const dataA =
+        a.dataConclusao ?? a.data;
+
+      const dataB =
+        b.dataConclusao ?? b.data;
+
+      const comparacao =
+        dataA.localeCompare(dataB);
+
+      if (comparacao !== 0) {
+        return comparacao;
+      }
+
+      if (
+        a.movimentacao !== b.movimentacao
+      ) {
+        return a.movimentacao === "Entrada"
+          ? -1
+          : 1;
+      }
+
+      return a.id.localeCompare(
+        b.id,
+        "pt-BR",
+        { numeric: true }
+      );
+    }
+  );
 
   novasMovimentacoes.forEach((transacao) => {
-    if (transacao.status !== "Entregue") {
+    if (
+      transacao.status !== "Entregue" ||
+      (transacao.dataConclusao ?? transacao.data) >
+        dataReferencia
+    ) {
       return;
     }
 
@@ -1013,9 +1096,6 @@ export function bolsaPossuiTransacaoPendente(
 
 // ======================================================
 // OBTER BOLSAS ELEGÍVEIS PARA DESCARTE
-//
-// Exclui bolsas em uso, vinculadas a transações
-// pendentes e reservadas para solicitações.
 // ======================================================
 
 export function obterBolsasParaDescarte(
@@ -1038,7 +1118,10 @@ export function obterBolsasParaDescarte(
 
   try {
     const bolsasReservadas = new Set(
-      obterIdsBolsasReservadas()
+      obterIdsBolsasReservadas(
+        undefined,
+        "mock"
+      )
     );
 
     return consultarBolsasParaDescarte(
@@ -1089,11 +1172,6 @@ export function buscarBolsaNoHistorico(
 
 // ======================================================
 // GERAR PRÓXIMO ID DE TRANSAÇÃO
-//
-// Preserva a sequência das transações manuais.
-//
-// Os IDs das doações complementares não podem
-// ser reutilizados, mesmo antes de sua data.
 // ======================================================
 
 function gerarProximoIdTransacao(
@@ -1154,7 +1232,14 @@ export function registrarNovaTransacao(
   dataReferencia: string = obterDataHoje()
 ): ResultadoNovaTransacao {
   try {
-    // VALIDAR DATA DE REFERÊNCIA
+    if (!podeAlterarOrigem("mock")) {
+      return {
+        sucesso: false,
+        erro: "Operação não permitida nesta origem.",
+      };
+    }
+
+    // VALIDAR DATA
 
     if (!dataValida(dataReferencia)) {
       return {
@@ -1219,7 +1304,7 @@ export function registrarNovaTransacao(
       return {
         sucesso: false,
         erro:
-          "A data da transação é anterior ao início da demonstração.",
+          "A data da transação é anterior à data-base.",
       };
     }
 
@@ -1314,9 +1399,6 @@ export function registrarNovaTransacao(
           };
         }
 
-        // Impede utilizar IDs de bolsas
-        // complementares de datas futuras.
-
         if (
           criarDoacoesComplementares().some(
             (transacao) =>
@@ -1400,11 +1482,13 @@ export function registrarNovaTransacao(
           };
         }
 
-        // VALIDAR RESERVA HOSPITALAR
-
         try {
           if (
-            bolsaReservadaEmSolicitacao(id)
+            bolsaReservadaEmSolicitacao(
+              id,
+              undefined,
+              "mock"
+            )
           ) {
             return {
               sucesso: false,
@@ -1428,9 +1512,7 @@ export function registrarNovaTransacao(
       }
     }
 
-    // ==================================================
     // CRIAR NOVA TRANSAÇÃO
-    // ==================================================
 
     const primeiraBolsa =
       bolsasTransacao[0];
@@ -1448,6 +1530,7 @@ export function registrarNovaTransacao(
       ),
 
       data: dataReferencia,
+
       tipo: dados.tipo,
 
       movimentacao: ehEntrada
@@ -1464,9 +1547,13 @@ export function registrarNovaTransacao(
       bolsas: bolsasTransacao,
 
       doadorId,
+
       solicitante: "—",
+
       hospital: "—",
+
       responsavel,
+
       observacoes,
     };
 
@@ -1559,7 +1646,7 @@ export function consultarTransacoesHoje(
 }
 
 // ======================================================
-// CONSULTAR DOAÇÕES REALIZADAS NO MÊS
+// CONSULTAR DOAÇÕES DO MÊS
 // ======================================================
 
 export function consultarDoacoesDoMes(
@@ -1580,7 +1667,7 @@ export function consultarDoacoesDoMes(
 }
 
 // ======================================================
-// CALCULAR DOADORES DISTINTOS NO MÊS
+// CALCULAR DOADORES DISTINTOS
 // ======================================================
 
 export function calcularDoadoresDoMes(
@@ -1785,7 +1872,12 @@ export function consultarHistoricoBolsa(
     )
     .sort(
       (a, b) =>
-        a.data.localeCompare(b.data) ||
+        (
+          a.dataConclusao ?? a.data
+        ).localeCompare(
+          b.dataConclusao ?? b.data
+        ) ||
+
         a.id.localeCompare(
           b.id,
           "pt-BR",
@@ -1794,7 +1886,9 @@ export function consultarHistoricoBolsa(
     )
     .map(
       (transacao) => ({
-        data: transacao.data,
+        data:
+          transacao.dataConclusao ??
+          transacao.data,
 
         descricao:
           transacao.tipo === "Entrada por doação"
@@ -1802,46 +1896,124 @@ export function consultarHistoricoBolsa(
             : transacao.tipo,
 
         transacao: transacao.id,
+
         responsavel: transacao.responsavel,
       })
     );
 }
 
 // ======================================================
-// ATUALIZAR TRANSAÇÃO PENDENTE
+// OBTER BOLSAS ELEGÍVEIS PARA EDIÇÃO
 // ======================================================
 
-export function atualizarTransacao(
-  id: string,
+export function obterBolsasElegiveisEdicao(
+  transacao: Transacao,
+  estoque: readonly Bolsa[],
+  transacoes: readonly Transacao[],
+  dataReferencia: string = obterDataHoje(),
+  origem: OrigemReserva = USAR_MOCK
+    ? "mock"
+    : "demonstracao"
+): Bolsa[] {
+  if (
+    transacao.status !== "Pendente" ||
+    transacao.movimentacao !== "Saída"
+  ) {
+    return [];
+  }
+
+  const reservadas = new Set(
+    obterIdsBolsasReservadas(
+      undefined,
+      origem
+    )
+  );
+
+  const outrasTransacoes =
+    transacoes.filter(
+      (item) =>
+        item.id !== transacao.id
+    );
+
+  return estoque
+    .filter((bolsa) => {
+      if (
+        !/^BOL-\d{3,}$/.test(bolsa.id) ||
+        bolsa.entrada > dataReferencia ||
+        !dataValida(bolsa.validade) ||
+        reservadas.has(bolsa.id) ||
+        bolsaPossuiTransacaoPendente(
+          outrasTransacoes,
+          bolsa.id
+        )
+      ) {
+        return false;
+      }
+
+      // SAÍDA POR DESCARTE
+
+      if (
+        transacao.tipo === "Saída por descarte"
+      ) {
+        return bolsa.status !== "Em uso";
+      }
+
+      // SAÍDA PARA HOSPITAL
+
+      return (
+        transacao.tipo === "Saída para Hospital" &&
+        bolsa.tipo === transacao.tipoSanguineo &&
+        (
+          bolsa.status === "Disponível" ||
+          bolsa.status === "A vencer"
+        ) &&
+        bolsa.validade >= dataReferencia
+      );
+    })
+    .sort(
+      (a, b) =>
+        a.validade.localeCompare(b.validade) ||
+        a.id.localeCompare(
+          b.id,
+          "pt-BR",
+          { numeric: true }
+        )
+    );
+}
+
+// ======================================================
+// PREPARAR ALTERAÇÃO DE TRANSAÇÃO
+// ======================================================
+
+function prepararAlteracao(
+  transacao: Transacao,
   dados: DadosEdicaoTransacao,
-  dataReferencia: string = obterDataHoje()
-): boolean {
-  const estado =
-    lerEstadoTransacoes(dataReferencia);
+  base: BaseEdicaoTransacoes,
+  dataReferencia: string,
+  origem: OrigemReserva
+): AlteracaoTransacao | null {
+  if (
+    transacao.status !== "Pendente" ||
+    !dataValida(dataReferencia) ||
+    dataReferencia < transacao.data
+  ) {
+    return null;
+  }
 
-  const transacoes =
-    montarTransacoes(
-      estado,
-      dataReferencia
-    );
-
-  const transacao =
-    buscarTransacaoPorId(
-      transacoes,
-      id
-    );
+  const status =
+    dados.status ?? "Pendente";
 
   if (
-    !transacao ||
-    transacao.status !== "Pendente"
+    status !== "Pendente" &&
+    status !== "Entregue"
   ) {
-    return false;
+    return null;
   }
 
   const ehEntrada =
     transacao.tipo === "Entrada por doação";
 
-  const ehSaidaHospital =
+  const ehHospital =
     transacao.tipo === "Saída para Hospital";
 
   const ehDescarte =
@@ -1849,46 +2021,57 @@ export function atualizarTransacao(
 
   if (
     !ehEntrada &&
-    !ehSaidaHospital &&
+    !ehHospital &&
     !ehDescarte
   ) {
-    return false;
+    return null;
   }
 
   if (
     !ehEntrada &&
     dados.doadorId !== undefined
   ) {
-    return false;
+    return null;
   }
 
   if (
-    !ehSaidaHospital &&
+    !ehHospital &&
     (
       dados.solicitante !== undefined ||
       dados.hospital !== undefined
     )
   ) {
-    return false;
+    return null;
   }
 
-  const alteracao: AlteracaoTransacao = {};
+  const alteracao: AlteracaoTransacao = {
+    status,
+  };
 
   // EDITAR ENTRADA POR DOAÇÃO
 
   if (ehEntrada) {
-    const doadorId =
-      normalizarId(
-        dados.doadorId ??
-        transacao.doadorId ??
-        ""
-      );
+    const doadorId = normalizarId(
+      dados.doadorId ??
+      transacao.doadorId ??
+      ""
+    );
 
     if (
       !doadorId ||
       !/^[A-Z0-9-]+$/.test(doadorId)
     ) {
-      return false;
+      return null;
+    }
+
+    // A entrada é originada no MS1.
+    // Não cria novas coletas durante a edição.
+
+    if (
+      dados.idsBolsas !== undefined ||
+      status === "Entregue"
+    ) {
+      return null;
     }
 
     alteracao.doadorId = doadorId;
@@ -1896,7 +2079,7 @@ export function atualizarTransacao(
 
   // EDITAR SAÍDA PARA HOSPITAL
 
-  if (ehSaidaHospital) {
+  if (ehHospital) {
     const solicitante = (
       dados.solicitante ??
       transacao.solicitante
@@ -1908,15 +2091,14 @@ export function atualizarTransacao(
     ).trim();
 
     if (
-      !solicitante ||
-      !hospital ||
-      solicitante === "—" ||
-      hospital === "—"
+      !solitanteValido(solicitante) ||
+      !solitanteValido(hospital)
     ) {
-      return false;
+      return null;
     }
 
     alteracao.solicitante = solicitante;
+
     alteracao.hospital = hospital;
   }
 
@@ -1928,30 +2110,174 @@ export function atualizarTransacao(
     ""
   ).trim();
 
-  if (ehDescarte && !observacoes) {
-    return false;
+  if (
+    ehDescarte &&
+    !observacoes
+  ) {
+    return null;
   }
 
   alteracao.observacoes = observacoes;
 
-  // SALVAR ALTERAÇÕES
+  // EDITAR BOLSAS VINCULADAS
 
-  const novoEstado: EstadoTransacoes = {
-    ...estado,
+  if (!ehEntrada) {
+    const ids = (
+      dados.idsBolsas ??
+      transacao.bolsas.map(
+        (bolsa) => bolsa.id
+      )
+    ).map(normalizarId);
 
-    alteracoes: {
-      ...estado.alteracoes,
+    if (
+      ids.length === 0 ||
+      new Set(ids).size !== ids.length
+    ) {
+      return null;
+    }
 
-      [transacao.id]: {
-        ...estado.alteracoes[transacao.id],
-        ...alteracao,
-      },
-    },
-  };
+    const elegiveis =
+      obterBolsasElegiveisEdicao(
+        transacao,
+        base.bolsas,
+        base.transacoes,
+        dataReferencia,
+        origem
+      );
 
-  return salvarEstadoTransacoes(
-    novoEstado
+    const bolsas: BolsaTransacao[] = [];
+
+    for (const id of ids) {
+      const bolsa =
+        buscarBolsaPorId(
+          elegiveis,
+          id
+        );
+
+      if (!bolsa) {
+        return null;
+      }
+
+      bolsas.push(
+        converterBolsa(bolsa)
+      );
+    }
+
+    alteracao.bolsas = bolsas;
+
+    if (status === "Entregue") {
+      alteracao.dataConclusao =
+        dataReferencia;
+    }
+  }
+
+  return alteracao;
+}
+
+function solitanteValido(
+  valor: string
+): boolean {
+  return Boolean(
+    valor.trim() &&
+    valor.trim() !== "—"
   );
+}
+
+// ======================================================
+// ATUALIZAR TRANSAÇÃO PENDENTE
+// ======================================================
+
+export function atualizarTransacao(
+  id: string,
+  dados: DadosEdicaoTransacao,
+  dataReferencia: string = obterDataHoje()
+): boolean {
+  try {
+    if (!podeAlterarOrigem("mock")) {
+      return false;
+    }
+
+    const estado =
+      lerEstadoTransacoes(dataReferencia);
+
+    const transacoes =
+      montarTransacoes(
+        estado,
+        dataReferencia
+      );
+
+    const transacao =
+      buscarTransacaoPorId(
+        transacoes,
+        id
+      );
+
+    if (!transacao) {
+      return false;
+    }
+
+    const bolsas =
+      montarEstoqueAtualizado(
+        estado,
+        dataReferencia
+      );
+
+    const alteracao =
+      prepararAlteracao(
+        transacao,
+        dados,
+        {
+          bolsas,
+          transacoes,
+        },
+        dataReferencia,
+        "mock"
+      );
+
+    if (!alteracao) {
+      return false;
+    }
+
+    const novoEstado: EstadoTransacoes = {
+      ...estado,
+
+      alteracoes: {
+        ...estado.alteracoes,
+
+        [transacao.id]: {
+          ...estado.alteracoes[transacao.id],
+          ...alteracao,
+        },
+      },
+    };
+
+    // VALIDAR MOVIMENTAÇÃO
+
+    if (alteracao.status === "Entregue") {
+      const estoqueAtualizado =
+        montarEstoqueAtualizado(
+          novoEstado,
+          dataReferencia
+        );
+
+      const quantidadeEsperada =
+        bolsas.length -
+        (alteracao.bolsas?.length ?? 0);
+
+      if (
+        estoqueAtualizado.length !==
+        quantidadeEsperada
+      ) {
+        return false;
+      }
+    }
+
+    return salvarEstadoTransacoes(
+      novoEstado
+    );
+  } catch {
+    return false;
+  }
 }
 
 // ======================================================
@@ -1962,46 +2288,350 @@ export function cancelarTransacao(
   id: string,
   dataReferencia: string = obterDataHoje()
 ): boolean {
-  const estado =
-    lerEstadoTransacoes(dataReferencia);
+  try {
+    if (!podeAlterarOrigem("mock")) {
+      return false;
+    }
 
-  const transacoes =
-    montarTransacoes(
-      estado,
-      dataReferencia
+    const estado =
+      lerEstadoTransacoes(dataReferencia);
+
+    const transacoes =
+      montarTransacoes(
+        estado,
+        dataReferencia
+      );
+
+    const transacao =
+      buscarTransacaoPorId(
+        transacoes,
+        id
+      );
+
+    if (
+      !transacao ||
+      transacao.status !== "Pendente"
+    ) {
+      return false;
+    }
+
+    return salvarEstadoTransacoes({
+      ...estado,
+
+      alteracoes: {
+        ...estado.alteracoes,
+
+        [transacao.id]: {
+          ...estado.alteracoes[transacao.id],
+
+          status: "Cancelada",
+        },
+      },
+    });
+  } catch {
+    return false;
+  }
+}
+
+// ======================================================
+// LER ALTERAÇÕES DA BASE COMPLEMENTAR
+// ======================================================
+
+function lerAlteracoesDemonstracao():
+  AlteracoesTransacoes {
+  if (
+    typeof window === "undefined" ||
+    USAR_MOCK
+  ) {
+    return {};
+  }
+
+  const texto =
+    window.sessionStorage.getItem(
+      CHAVE_TRANSACOES_DEMONSTRACAO
     );
 
-  const transacao =
-    buscarTransacaoPorId(
-      transacoes,
-      id
-    );
+  if (!texto) {
+    return {};
+  }
+
+  const dados: unknown =
+    JSON.parse(texto);
 
   if (
-    !transacao ||
-    transacao.status !== "Pendente"
+    !dados ||
+    typeof dados !== "object" ||
+    Array.isArray(dados)
+  ) {
+    throw new Error(
+      "Não foi possível recuperar as transações."
+    );
+  }
+
+  return dados as AlteracoesTransacoes;
+}
+
+// ======================================================
+// SALVAR ALTERAÇÕES DA BASE COMPLEMENTAR
+// ======================================================
+
+function salvarAlteracoesDemonstracao(
+  alteracoes: AlteracoesTransacoes
+): boolean {
+  if (
+    !podeAlterarOrigem("demonstracao")
   ) {
     return false;
   }
 
-  const novoEstado: EstadoTransacoes = {
-    ...estado,
+  try {
+    window.sessionStorage.setItem(
+      CHAVE_TRANSACOES_DEMONSTRACAO,
+      JSON.stringify(alteracoes)
+    );
 
-    alteracoes: {
-      ...estado.alteracoes,
+    window.dispatchEvent(
+      new Event(EVENTO_TRANSACOES_ALTERADAS)
+    );
 
-      [transacao.id]: {
-        ...estado.alteracoes[transacao.id],
-        status: "Cancelada",
-      },
-    },
-  };
-
-  return salvarEstadoTransacoes(
-    novoEstado
-  );
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 // ======================================================
-// FIM - BASE COMPARTILHADA DO MS2 TRANSAÇÕES
+// APLICAR ALTERAÇÕES NA BASE
+// ======================================================
+
+function aplicarAlteracoesNaBase(
+  base: BaseEdicaoTransacoes,
+  alteracoes: AlteracoesTransacoes,
+  dataReferencia: string
+): BaseEdicaoTransacoes {
+  const transacoes =
+    base.transacoes.map(
+      (transacao) =>
+        aplicarAlteracaoTransacao(
+          transacao,
+          alteracoes[transacao.id]
+        )
+    );
+
+  const idsPendentes = new Set(
+    base.transacoes
+      .filter(
+        (item) =>
+          item.status === "Pendente"
+      )
+      .map(
+        (item) => item.id
+      )
+  );
+
+  const movimentacoes: MovimentacaoEstoque[] =
+    transacoes
+      .filter(
+        (item) =>
+          idsPendentes.has(item.id) &&
+          item.status === "Entregue" &&
+          item.movimentacao === "Saída" &&
+          (
+            item.dataConclusao ??
+            item.data
+          ) <= dataReferencia
+      )
+      .map(
+        (item) => ({
+          tipo: "Saída",
+
+          bolsas: item.bolsas.map(
+            ({ id }) => ({
+              id,
+            })
+          ),
+        })
+      );
+
+  return {
+    transacoes:
+      ordenarTransacoes(transacoes),
+
+    bolsas:
+      aplicarMovimentacoesEstoque(
+        base.bolsas,
+        movimentacoes,
+        dataReferencia
+      ),
+  };
+}
+
+// ======================================================
+// APLICAR EDIÇÕES NA BASE COMPLEMENTAR
+// ======================================================
+
+export function aplicarEdicoesDemonstracao(
+  base: BaseEdicaoTransacoes,
+  dataReferencia: string = obterDataHoje()
+): BaseEdicaoTransacoes {
+  try {
+    return aplicarAlteracoesNaBase(
+      base,
+      lerAlteracoesDemonstracao(),
+      dataReferencia
+    );
+  } catch {
+    return base;
+  }
+}
+
+// ======================================================
+// ATUALIZAR TRANSAÇÃO DA BASE COMPLEMENTAR
+// ======================================================
+
+export function atualizarTransacaoDemonstracao(
+  baseOriginal: BaseEdicaoTransacoes,
+  id: string,
+  dados: DadosEdicaoTransacao,
+  dataReferencia: string = obterDataHoje()
+): boolean {
+  try {
+    if (
+      !podeAlterarOrigem("demonstracao")
+    ) {
+      return false;
+    }
+
+    const alteracoes =
+      lerAlteracoesDemonstracao();
+
+    const base =
+      aplicarAlteracoesNaBase(
+        baseOriginal,
+        alteracoes,
+        dataReferencia
+      );
+
+    const transacao =
+      buscarTransacaoPorId(
+        base.transacoes,
+        id
+      );
+
+    if (
+      !transacao ||
+      !/^TR-\d{3,}$/.test(transacao.id)
+    ) {
+      return false;
+    }
+
+    const alteracao =
+      prepararAlteracao(
+        transacao,
+        dados,
+        base,
+        dataReferencia,
+        "demonstracao"
+      );
+
+    if (!alteracao) {
+      return false;
+    }
+
+    const novasAlteracoes = {
+      ...alteracoes,
+
+      [transacao.id]: {
+        ...alteracoes[transacao.id],
+
+        ...alteracao,
+      },
+    };
+
+    // VALIDAR CONSISTÊNCIA DO ESTOQUE
+
+    if (alteracao.status === "Entregue") {
+      const atualizada =
+        aplicarAlteracoesNaBase(
+          baseOriginal,
+          novasAlteracoes,
+          dataReferencia
+        );
+
+      const quantidadeEsperada =
+        base.bolsas.length -
+        (alteracao.bolsas?.length ?? 0);
+
+      if (
+        atualizada.bolsas.length !==
+        quantidadeEsperada
+      ) {
+        return false;
+      }
+    }
+
+    return salvarAlteracoesDemonstracao(
+      novasAlteracoes
+    );
+  } catch {
+    return false;
+  }
+}
+
+// ======================================================
+// CANCELAR TRANSAÇÃO DA BASE COMPLEMENTAR
+// ======================================================
+
+export function cancelarTransacaoDemonstracao(
+  baseOriginal: BaseEdicaoTransacoes,
+  id: string,
+  dataReferencia: string = obterDataHoje()
+): boolean {
+  try {
+    if (
+      !podeAlterarOrigem("demonstracao")
+    ) {
+      return false;
+    }
+
+    const alteracoes =
+      lerAlteracoesDemonstracao();
+
+    const base =
+      aplicarAlteracoesNaBase(
+        baseOriginal,
+        alteracoes,
+        dataReferencia
+      );
+
+    const transacao =
+      buscarTransacaoPorId(
+        base.transacoes,
+        id
+      );
+
+    if (
+      !transacao ||
+      transacao.status !== "Pendente" ||
+      !/^TR-\d{3,}$/.test(transacao.id)
+    ) {
+      return false;
+    }
+
+    return salvarAlteracoesDemonstracao({
+      ...alteracoes,
+
+      [transacao.id]: {
+        ...alteracoes[transacao.id],
+
+        status: "Cancelada",
+      },
+    });
+  } catch {
+    return false;
+  }
+}
+
+// ======================================================
+// FIM - MS2 ESTOQUE
 // ======================================================

@@ -1,4 +1,3 @@
-
 "use client";
 
 import Link from "next/link";
@@ -39,7 +38,7 @@ import {
 } from "@/components/ui/Button";
 
 // ======================================================
-// CONFIGURAÇÃO COMPARTILHADA DA API
+// CONFIGURAÇÃO DA API
 // ======================================================
 
 import {
@@ -81,6 +80,8 @@ import {
 import {
   obterDataHoje,
   formatarData,
+  obterDataColetaBolsa,
+  type Bolsa,
 } from "@/data/estoque/bolsas";
 
 // ======================================================
@@ -89,31 +90,39 @@ import {
 
 import {
   obterTransacoes,
+  obterEstoqueAtualizado,
   buscarTransacaoPorId,
   atualizarTransacao,
   cancelarTransacao,
+  obterBolsasElegiveisEdicao,
   EVENTO_TRANSACOES_ALTERADAS,
   type Transacao,
+  type BolsaTransacao,
   type StatusTransacao,
   type DadosEdicaoTransacao,
 } from "@/data/estoque/transacoes";
 
 // ======================================================
-// BASE COMPLEMENTAR DO MS2
+// CONTROLE DE RESERVAS
+// ======================================================
+
+import {
+  EVENTO_SOLICITACOES_ALTERADAS,
+} from "@/data/estoque/reservas";
+
+// ======================================================
+// BASE COMPLEMENTAR
 // ======================================================
 
 import {
   USAR_DADOS_DEMONSTRACAO_MS2,
-  obterTransacoesDemonstracao,
+  obterBaseDemonstracao,
+  editarTransacaoDemonstracao,
+  realizarCancelamentoDemonstracao,
 } from "@/data/estoque/demonstracao";
 
 // ======================================================
 // CONFIGURAÇÃO INTERNA
-//
-// A seleção da fonte de dados acontece internamente.
-//
-// Operações de escrita na API são realizadas apenas
-// sobre registros efetivamente retornados pelo servidor.
 // ======================================================
 
 const USAR_DEMONSTRACAO =
@@ -121,7 +130,7 @@ const USAR_DEMONSTRACAO =
   USAR_DADOS_DEMONSTRACAO_MS2;
 
 // ======================================================
-// TIPOS UTILIZADOS NA CONSULTA
+// TIPOS
 // ======================================================
 
 type StatusDetalhes =
@@ -166,6 +175,12 @@ type OperacaoTransacao =
   | "remover"
   | null;
 
+type BaseLocal = {
+  bolsas: Bolsa[];
+  transacoes: Transacao[];
+  elegiveis: Bolsa[];
+};
+
 // ======================================================
 // IDENTIFICAÇÃO DO NAVEGADOR
 // ======================================================
@@ -187,18 +202,19 @@ function obterSnapshotServidor() {
 }
 
 // ======================================================
-// MONITORAR ALTERAÇÕES NAS TRANSAÇÕES LOCAIS
+// MONITORAR ALTERAÇÕES
 // ======================================================
 
 function inscreverTransacoes(
   atualizar: () => void
 ) {
-  if (!USAR_MOCK) {
-    return () => {};
-  }
-
   window.addEventListener(
     EVENTO_TRANSACOES_ALTERADAS,
+    atualizar
+  );
+
+  window.addEventListener(
+    EVENTO_SOLICITACOES_ALTERADAS,
     atualizar
   );
 
@@ -207,11 +223,16 @@ function inscreverTransacoes(
       EVENTO_TRANSACOES_ALTERADAS,
       atualizar
     );
+
+    window.removeEventListener(
+      EVENTO_SOLICITACOES_ALTERADAS,
+      atualizar
+    );
   };
 }
 
 // ======================================================
-// PERMISSÕES DO USUÁRIO
+// PERMISSÕES
 // ======================================================
 
 function perfilPodeAlterarTransacao(
@@ -224,7 +245,7 @@ function perfilPodeAlterarTransacao(
 }
 
 // ======================================================
-// RECUPERAR USUÁRIO AUTENTICADO
+// USUÁRIO AUTENTICADO
 // ======================================================
 
 function useUsuarioEstoque() {
@@ -280,7 +301,7 @@ function corStatus(
 }
 
 // ======================================================
-// IDENTIFICAR STATUS DA TRANSAÇÃO
+// STATUS DA TRANSAÇÃO DA API
 // ======================================================
 
 function obterStatusTransacaoApi(
@@ -308,7 +329,7 @@ function obterStatusTransacaoApi(
 }
 
 // ======================================================
-// IDENTIFICAR STATUS DO ITEM
+// STATUS DOS ITENS DA API
 // ======================================================
 
 function obterStatusItemApi(
@@ -373,6 +394,28 @@ function obterIdNumerico(
 }
 
 // ======================================================
+// CONVERTER BOLSA PARA TRANSAÇÃO
+// ======================================================
+
+function converterBolsaTransacao(
+  bolsa: Bolsa
+): BolsaTransacao {
+  return {
+    id: bolsa.id,
+
+    tipoSanguineo: bolsa.tipo,
+
+    volume: bolsa.volume,
+
+    coleta: obterDataColetaBolsa(bolsa),
+
+    entrada: bolsa.entrada,
+
+    validade: bolsa.validade,
+  };
+}
+
+// ======================================================
 // CAMPO SOMENTE PARA CONSULTA
 // ======================================================
 
@@ -407,13 +450,11 @@ function CampoStatus({
 }) {
   return (
     <div className="min-w-0">
-
       <p className="mb-3 text-xl font-semibold text-preto">
         Status
       </p>
 
       <div className="flex min-h-9 items-center">
-
         <span
           className={`inline-flex min-w-28 items-center justify-center rounded-full px-4 py-2 text-sm font-semibold text-azul-1 ${corStatus(
             status
@@ -421,15 +462,13 @@ function CampoStatus({
         >
           {status}
         </span>
-
       </div>
-
     </div>
   );
 }
 
 // ======================================================
-// ESTILOS DOS CAMPOS
+// ESTILOS COMPARTILHADOS
 // ======================================================
 
 const classeInput =
@@ -448,10 +487,7 @@ const classeObservacoes =
   "focus:ring-1 focus:ring-azul-2";
 
 // ======================================================
-// ESTRUTURA COMPARTILHADA DA TELA
-//
-// Preserva Sidebar, título, seta de retorno
-// e botão Voltar.
+// ESTRUTURA COMPARTILHADA
 // ======================================================
 
 function EstruturaDetalhes({
@@ -466,7 +502,6 @@ function EstruturaDetalhes({
 
   return (
     <div className="flex min-h-screen bg-cinza-azulado">
-
       <Sidebar
         itens={MENU_ESTOQUE}
         usuario={usuarioEstoque}
@@ -479,16 +514,13 @@ function EstruturaDetalhes({
         <div className="mb-10 flex items-center gap-5">
 
           {ocupado ? (
-
             <span
               aria-hidden="true"
               className="cursor-not-allowed text-4xl text-gray-400"
             >
               ←
             </span>
-
           ) : (
-
             <Link
               href="/admin/estoque/transacoes"
               aria-label="Voltar para Transações"
@@ -496,7 +528,6 @@ function EstruturaDetalhes({
             >
               ←
             </Link>
-
           )}
 
           <h1 className="text-2xl font-bold text-azul-1">
@@ -505,8 +536,6 @@ function EstruturaDetalhes({
 
         </div>
 
-        {/* CONTEÚDO DA PÁGINA */}
-
         {children}
 
         {/* BOTÃO VOLTAR */}
@@ -514,7 +543,6 @@ function EstruturaDetalhes({
         <div className="mt-auto flex justify-end px-2 pt-24">
 
           {ocupado ? (
-
             <Button
               type="button"
               variante="voltar"
@@ -524,9 +552,7 @@ function EstruturaDetalhes({
             >
               Voltar
             </Button>
-
           ) : (
-
             <ButtonLink
               href="/admin/estoque/transacoes"
               variante="voltar"
@@ -535,26 +561,17 @@ function EstruturaDetalhes({
             >
               Voltar
             </ButtonLink>
-
           )}
 
         </div>
 
       </main>
-
     </div>
   );
 }
 
 // ======================================================
 // DETALHES DAS TRANSAÇÕES LOCAIS
-//
-// Mantém as operações do mock local.
-//
-// No ambiente Senac, registros complementares
-// são disponibilizados somente para consulta.
-//
-// Nenhuma operação dessa seção grava dados na API.
 // ======================================================
 
 function DetalhesTransacaoLocal({
@@ -571,10 +588,22 @@ function DetalhesTransacaoLocal({
   const {
     noNavegador,
     possuiSessao,
+    perfil,
   } = useUsuarioEstoque();
 
+  const origem = origemDemonstrativa
+    ? "demonstracao"
+    : "mock";
+
+  const possuiPermissao =
+    USAR_MOCK ||
+    (
+      possuiSessao &&
+      perfilPodeAlterarTransacao(perfil)
+    );
+
   // ====================================================
-  // PROTEGER ACESSO NO AMBIENTE SENAC
+  // PROTEGER ACESSO
   // ====================================================
 
   useEffect(() => {
@@ -592,98 +621,108 @@ function DetalhesTransacaoLocal({
   ]);
 
   // ====================================================
-  // OBTER TRANSAÇÕES DO MOCK LOCAL
+  // RECUPERAR BASE ATUALIZADA
   // ====================================================
 
-  const obterSnapshotTransacoes =
-    useCallback(() => {
-      if (
-        !USAR_MOCK ||
-        !dataReferencia
-      ) {
-        return "";
-      }
+  const obterSnapshot = useCallback(() => {
+    if (!dataReferencia) {
+      return "";
+    }
 
-      return JSON.stringify(
-        obterTransacoes(
+    if (
+      !USAR_MOCK &&
+      (
+        !USAR_DEMONSTRACAO ||
+        !origemDemonstrativa ||
+        !possuiSessao
+      )
+    ) {
+      return "";
+    }
+
+    const base = USAR_MOCK
+      ? {
+          bolsas:
+            obterEstoqueAtualizado(
+              dataReferencia
+            ),
+
+          transacoes:
+            obterTransacoes(
+              dataReferencia
+            ),
+        }
+      : obterBaseDemonstracao(
           dataReferencia
-        )
+        );
+
+    const transacaoAtual =
+      buscarTransacaoPorId(
+        base.transacoes,
+        id
       );
 
-    }, [dataReferencia]);
+    let elegiveis: Bolsa[] = [];
 
-  const snapshotTransacoes =
+    if (
+      transacaoAtual &&
+      possuiPermissao
+    ) {
+      try {
+        elegiveis =
+          obterBolsasElegiveisEdicao(
+            transacaoAtual,
+            base.bolsas,
+            base.transacoes,
+            dataReferencia,
+            origem
+          );
+      } catch {
+        elegiveis = [];
+      }
+    }
+
+    return JSON.stringify({
+      ...base,
+      elegiveis,
+    });
+
+  }, [
+    dataReferencia,
+    origemDemonstrativa,
+    possuiSessao,
+    possuiPermissao,
+    origem,
+    id,
+  ]);
+
+  const snapshot =
     useSyncExternalStore(
       inscreverTransacoes,
-      obterSnapshotTransacoes,
+      obterSnapshot,
       obterSnapshotServidor
     );
 
-  const transacoesMock =
-    useMemo<Transacao[]>(() => {
-      if (!snapshotTransacoes) {
-        return [];
-      }
+  const base = useMemo<BaseLocal>(() => {
+    if (!snapshot) {
+      return {
+        bolsas: [],
+        transacoes: [],
+        elegiveis: [],
+      };
+    }
 
-      return JSON.parse(
-        snapshotTransacoes
-      ) as Transacao[];
+    return JSON.parse(snapshot) as BaseLocal;
 
-    }, [snapshotTransacoes]);
-
-  // ====================================================
-  // OBTER BASE COMPLEMENTAR
-  // ====================================================
-
-  const transacoesDemonstracao =
-    useMemo<Transacao[]>(() => {
-      if (
-        !USAR_DEMONSTRACAO ||
-        !origemDemonstrativa ||
-        !dataReferencia ||
-        !possuiSessao
-      ) {
-        return [];
-      }
-
-      return obterTransacoesDemonstracao(
-        dataReferencia
-      );
-
-    }, [
-      origemDemonstrativa,
-      dataReferencia,
-      possuiSessao,
-    ]);
-
-  // ====================================================
-  // SELECIONAR BASE
-  // ====================================================
-
-  const transacoes =
-    USAR_MOCK
-      ? transacoesMock
-      : transacoesDemonstracao;
-
-  const dadosCarregados =
-    USAR_MOCK
-      ? Boolean(snapshotTransacoes)
-      : Boolean(
-          dataReferencia &&
-          possuiSessao
-        );
-
-  // ====================================================
-  // LOCALIZAR TRANSAÇÃO
-  // ====================================================
+  }, [snapshot]);
 
   const transacao = useMemo(
     () =>
       buscarTransacaoPorId(
-        transacoes,
+        base.transacoes,
         id
       ),
-    [transacoes, id]
+    [base.transacoes, id]
   );
 
   // ====================================================
@@ -709,11 +748,52 @@ function DetalhesTransacaoLocal({
     setObservacoesEditadas,
   ] = useState("");
 
+  const [
+    statusEditado,
+    setStatusEditado,
+  ] = useState<"Pendente" | "Entregue">(
+    "Pendente"
+  );
+
+  const [
+    bolsasEditadas,
+    setBolsasEditadas,
+  ] = useState<BolsaTransacao[]>([]);
+
+  const [
+    bolsaSelecionada,
+    setBolsaSelecionada,
+  ] = useState("");
+
   const [mensagem, setMensagem] =
     useState("");
 
   const [erro, setErro] =
     useState("");
+
+  const [salvando, setSalvando] =
+    useState(false);
+
+  const travaOperacao =
+    useRef(false);
+
+  // ====================================================
+  // BOLSAS DISPONÍVEIS PARA INCLUSÃO
+  // ====================================================
+
+  const bolsasDisponiveis =
+    useMemo(() => {
+      return base.elegiveis.filter(
+        (bolsa) =>
+          !bolsasEditadas.some(
+            (item) =>
+              item.id === bolsa.id
+          )
+      );
+    }, [
+      base.elegiveis,
+      bolsasEditadas,
+    ]);
 
   // ====================================================
   // PROTEGER INTERFACE
@@ -730,17 +810,15 @@ function DetalhesTransacaoLocal({
   // CARREGAMENTO
   // ====================================================
 
-  if (!dadosCarregados) {
+  if (!snapshot) {
     return (
       <EstruturaDetalhes>
-
         <p
           role="status"
           className="rounded-md bg-card px-5 py-4 text-sm text-azul-1"
         >
           Carregando transação...
         </p>
-
       </EstruturaDetalhes>
     );
   }
@@ -752,12 +830,10 @@ function DetalhesTransacaoLocal({
   if (!transacao) {
     return (
       <EstruturaDetalhes>
-
         <div
           role="alert"
           className="rounded-md bg-[#FFF0D4] px-5 py-4 text-sm text-azul-1"
         >
-
           <p className="font-semibold">
             Transação não encontrada.
           </p>
@@ -765,9 +841,7 @@ function DetalhesTransacaoLocal({
           <p className="mt-2">
             Retorne à consulta de transações.
           </p>
-
         </div>
-
       </EstruturaDetalhes>
     );
   }
@@ -793,18 +867,59 @@ function DetalhesTransacaoLocal({
     status === "Pendente";
 
   const podeEditar =
-    USAR_MOCK &&
+    possuiPermissao &&
     pendente;
 
   const emEdicao =
     editando &&
     podeEditar;
 
+  const podeEditarBolsas =
+    emEdicao &&
+    !ehEntrada;
+
   const observacoes =
     transacao.observacoes?.trim() ?? "";
 
+  const bolsasExibidas =
+    emEdicao
+      ? bolsasEditadas
+      : transacao.bolsas;
+
   // ====================================================
-  // LIMPAR ESTADOS DA EDIÇÃO
+  // VALIDAR PERMISSÃO ATUAL
+  // ====================================================
+
+  function validarPermissao(): boolean {
+    if (USAR_MOCK) {
+      return true;
+    }
+
+    const sessao = lerSessao();
+
+    if (!sessao?.token) {
+      router.replace("/admin/login");
+
+      return false;
+    }
+
+    if (
+      !perfilPodeAlterarTransacao(
+        sessao.perfil
+      )
+    ) {
+      setErro(
+        "Você não possui permissão para realizar esta operação."
+      );
+
+      return false;
+    }
+
+    return true;
+  }
+
+  // ====================================================
+  // LIMPAR EDIÇÃO
   // ====================================================
 
   function limparEdicao() {
@@ -813,6 +928,9 @@ function DetalhesTransacaoLocal({
     setSolicitanteEditado("");
     setHospitalEditado("");
     setObservacoesEditadas("");
+    setStatusEditado("Pendente");
+    setBolsasEditadas([]);
+    setBolsaSelecionada("");
   }
 
   // ====================================================
@@ -821,9 +939,9 @@ function DetalhesTransacaoLocal({
 
   function iniciarEdicao() {
     if (
-      !USAR_MOCK ||
       !transacao ||
-      !podeEditar
+      !podeEditar ||
+      !validarPermissao()
     ) {
       return;
     }
@@ -844,7 +962,106 @@ function DetalhesTransacaoLocal({
       transacao.observacoes ?? ""
     );
 
+    setStatusEditado("Pendente");
+
+    setBolsasEditadas(
+      transacao.bolsas.map(
+        (bolsa) => ({
+          ...bolsa,
+        })
+      )
+    );
+
+    setBolsaSelecionada("");
     setEditando(true);
+    setErro("");
+    setMensagem("");
+  }
+
+  // ====================================================
+  // ADICIONAR BOLSA À EDIÇÃO
+  // ====================================================
+
+  function adicionarBolsa() {
+    if (
+      !podeEditarBolsas ||
+      salvando ||
+      !validarPermissao()
+    ) {
+      return;
+    }
+
+    setErro("");
+    setMensagem("");
+
+    if (!bolsaSelecionada) {
+      setErro(
+        "Selecione uma bolsa."
+      );
+
+      return;
+    }
+
+    const bolsa =
+      bolsasDisponiveis.find(
+        (item) =>
+          item.id === bolsaSelecionada
+      );
+
+    if (!bolsa) {
+      setErro(
+        "A bolsa selecionada não está disponível para esta transação."
+      );
+
+      return;
+    }
+
+    if (
+      bolsasEditadas.some(
+        (item) =>
+          item.id === bolsa.id
+      )
+    ) {
+      setErro(
+        "Esta bolsa já está vinculada à transação."
+      );
+
+      return;
+    }
+
+    setBolsasEditadas(
+      (anteriores) => [
+        ...anteriores,
+        converterBolsaTransacao(bolsa),
+      ]
+    );
+
+    setBolsaSelecionada("");
+  }
+
+  // ====================================================
+  // REMOVER BOLSA DA EDIÇÃO
+  // ====================================================
+
+  function removerBolsa(
+    idBolsa: string
+  ) {
+    if (
+      !podeEditarBolsas ||
+      salvando ||
+      !validarPermissao()
+    ) {
+      return;
+    }
+
+    setBolsasEditadas(
+      (anteriores) =>
+        anteriores.filter(
+          (bolsa) =>
+            bolsa.id !== idBolsa
+        )
+    );
+
     setErro("");
     setMensagem("");
   }
@@ -855,9 +1072,10 @@ function DetalhesTransacaoLocal({
 
   function salvarEdicao() {
     if (
-      !USAR_MOCK ||
       !podeEditar ||
-      !editando
+      !editando ||
+      travaOperacao.current ||
+      !validarPermissao()
     ) {
       return;
     }
@@ -878,15 +1096,10 @@ function DetalhesTransacaoLocal({
           .trim()
           .toUpperCase();
 
-      if (!doadorId) {
-        setErro(
-          "Informe o ID do doador."
-        );
-
-        return;
-      }
-
-      if (!/^[A-Z0-9-]+$/.test(doadorId)) {
+      if (
+        !doadorId ||
+        !/^[A-Z0-9-]+$/.test(doadorId)
+      ) {
         setErro(
           "Informe um ID de doador válido."
         );
@@ -936,27 +1149,116 @@ function DetalhesTransacaoLocal({
       return;
     }
 
-    const atualizado =
-      atualizarTransacao(
-        idTransacao,
-        dados,
-        dataReferencia
-      );
+    // VALIDAR BOLSAS
 
-    if (!atualizado) {
-      setErro(
-        "Não foi possível atualizar a transação."
-      );
+    if (!ehEntrada) {
+      if (bolsasEditadas.length === 0) {
+        setErro(
+          "A transação deve possuir pelo menos uma bolsa."
+        );
 
-      return;
+        return;
+      }
+
+      const ids =
+        bolsasEditadas.map(
+          (bolsa) => bolsa.id
+        );
+
+      if (
+        new Set(ids).size !== ids.length
+      ) {
+        setErro(
+          "Existem bolsas duplicadas na transação."
+        );
+
+        return;
+      }
+
+      const todasElegiveis =
+        ids.every(
+          (idBolsa) =>
+            base.elegiveis.some(
+              (bolsa) =>
+                bolsa.id === idBolsa
+            )
+        );
+
+      if (!todasElegiveis) {
+        setErro(
+          "Uma ou mais bolsas não estão mais disponíveis. Confira as vinculações e reservas."
+        );
+
+        return;
+      }
+
+      dados.idsBolsas = ids;
+
+      dados.status = statusEditado;
     }
 
-    limparEdicao();
-    setErro("");
+    // CONFIRMAR CONCLUSÃO
 
-    setMensagem(
-      "Transação atualizada com sucesso."
-    );
+    if (
+      !ehEntrada &&
+      statusEditado === "Entregue"
+    ) {
+      const confirmar =
+        window.confirm(
+          `Confirma a conclusão da transação ${idTransacao}?\n\n` +
+          `${bolsasEditadas.length} bolsa(s) serão retiradas do estoque correspondente.\n\n` +
+          "Após a conclusão, a transação não poderá ser editada ou cancelada."
+        );
+
+      if (!confirmar) {
+        return;
+      }
+    }
+
+    travaOperacao.current = true;
+    setSalvando(true);
+
+    try {
+      const atualizado =
+        USAR_MOCK
+          ? atualizarTransacao(
+              idTransacao,
+              dados,
+              dataReferencia
+            )
+          : editarTransacaoDemonstracao(
+              idTransacao,
+              dados,
+              dataReferencia
+            );
+
+      if (!atualizado) {
+        setErro(
+          "Não foi possível atualizar a transação. Verifique as bolsas, as reservas e os dados informados."
+        );
+
+        return;
+      }
+
+      limparEdicao();
+
+      setErro("");
+
+      setMensagem(
+        dados.status === "Entregue"
+          ? "Transação concluída com sucesso. Estoque atualizado."
+          : "Transação atualizada com sucesso."
+      );
+
+    } catch {
+      setErro(
+        "Não foi possível salvar as alterações."
+      );
+
+    } finally {
+      travaOperacao.current = false;
+      setSalvando(false);
+    }
   }
 
   // ====================================================
@@ -964,20 +1266,26 @@ function DetalhesTransacaoLocal({
   // ====================================================
 
   function descartarEdicao() {
+    if (salvando) {
+      return;
+    }
+
     limparEdicao();
     setErro("");
     setMensagem("");
   }
 
   // ====================================================
-  // CANCELAR TRANSAÇÃO LOCAL
+  // CANCELAR TRANSAÇÃO
   // ====================================================
 
   function realizarCancelamento() {
     if (
-      !USAR_MOCK ||
+      !podeEditar ||
       !pendente ||
-      editando
+      editando ||
+      travaOperacao.current ||
+      !validarPermissao()
     ) {
       return;
     }
@@ -985,38 +1293,60 @@ function DetalhesTransacaoLocal({
     setErro("");
     setMensagem("");
 
-    const confirmar = window.confirm(
-      `Deseja cancelar a transação ${idTransacao}?`
-    );
+    const confirmar =
+      window.confirm(
+        `Deseja cancelar a transação ${idTransacao}?\n\n` +
+        "As bolsas deixarão de estar vinculadas a uma transação pendente."
+      );
 
     if (!confirmar) {
       return;
     }
 
-    const cancelada =
-      cancelarTransacao(
-        idTransacao,
-        dataReferencia
+    travaOperacao.current = true;
+    setSalvando(true);
+
+    try {
+      const cancelada =
+        USAR_MOCK
+          ? cancelarTransacao(
+              idTransacao,
+              dataReferencia
+            )
+          : realizarCancelamentoDemonstracao(
+              idTransacao,
+              dataReferencia
+            );
+
+      if (!cancelada) {
+        setErro(
+          "Não foi possível cancelar a transação."
+        );
+
+        return;
+      }
+
+      limparEdicao();
+
+      setErro("");
+
+      setMensagem(
+        "Transação cancelada com sucesso."
       );
 
-    if (!cancelada) {
+    } catch {
       setErro(
         "Não foi possível cancelar a transação."
       );
 
-      return;
+    } finally {
+      travaOperacao.current = false;
+      setSalvando(false);
     }
-
-    limparEdicao();
-    setErro("");
-
-    setMensagem(
-      "Transação cancelada com sucesso."
-    );
   }
 
   // ====================================================
-  // GERAR LINK PARA DETALHES DA BOLSA
+  // LINK PARA DETALHES DA BOLSA
   // ====================================================
 
   function obterHrefBolsa(
@@ -1027,16 +1357,18 @@ function DetalhesTransacaoLocal({
 
     return origemDemonstrativa &&
       !USAR_MOCK
+
       ? `/admin/estoque/consulta/detalhe?id=${codigo}&origem=demonstracao`
+
       : `/admin/estoque/consulta/detalhe?id=${codigo}`;
   }
 
   // ====================================================
-  // INTERFACE DA TRANSAÇÃO
+  // INTERFACE
   // ====================================================
 
   return (
-    <EstruturaDetalhes>
+    <EstruturaDetalhes ocupado={salvando}>
 
       {/* ID, TIPO, DATA E STATUS */}
 
@@ -1059,11 +1391,73 @@ function DetalhesTransacaoLocal({
           )}
         />
 
-        <CampoStatus status={status} />
+        {emEdicao && !ehEntrada ? (
+
+          <div className="min-w-0">
+
+            <label
+              htmlFor="statusTransacao"
+              className={classeLabel}
+            >
+              Status
+            </label>
+
+            <select
+              id="statusTransacao"
+              value={statusEditado}
+              disabled={salvando}
+              onChange={(evento) => {
+                const valor =
+                  evento.target.value;
+
+                if (
+                  valor === "Pendente" ||
+                  valor === "Entregue"
+                ) {
+                  setStatusEditado(valor);
+                }
+
+                setErro("");
+              }}
+              className={`${classeInput} ${
+                corStatus(statusEditado)
+              }`}
+            >
+              <option value="Pendente">
+                Pendente
+              </option>
+
+              <option value="Entregue">
+                Entregue
+              </option>
+            </select>
+
+          </div>
+
+        ) : (
+
+          <CampoStatus status={status} />
+
+        )}
 
       </section>
 
-      {/* DADOS ESPECÍFICOS DA TRANSAÇÃO */}
+      {/* DATA DA CONCLUSÃO */}
+
+      {transacao.dataConclusao && (
+
+        <section className="mt-8 grid grid-cols-4 gap-8 px-2">
+          <Campo
+            titulo="Data da conclusão"
+            valor={formatarData(
+              transacao.dataConclusao
+            )}
+          />
+        </section>
+
+      )}
+
+      {/* DADOS ESPECÍFICOS */}
 
       <section className="mt-20 grid grid-cols-[1fr_1.3fr_auto] items-end gap-8 px-2">
 
@@ -1087,6 +1481,7 @@ function DetalhesTransacaoLocal({
                   id="doadorId"
                   type="text"
                   value={doadorEditado}
+                  disabled={salvando}
                   onChange={(evento) => {
                     setDoadorEditado(
                       evento.target.value.toUpperCase()
@@ -1155,6 +1550,7 @@ function DetalhesTransacaoLocal({
                     id="solicitante"
                     type="text"
                     value={solicitanteEditado}
+                    disabled={salvando}
                     onChange={(evento) => {
                       setSolicitanteEditado(
                         evento.target.value
@@ -1193,6 +1589,7 @@ function DetalhesTransacaoLocal({
                     id="hospital"
                     type="text"
                     value={hospitalEditado}
+                    disabled={salvando}
                     onChange={(evento) => {
                       setHospitalEditado(
                         evento.target.value
@@ -1233,9 +1630,12 @@ function DetalhesTransacaoLocal({
                     variante="secundario"
                     tamanho="sm"
                     onClick={salvarEdicao}
+                    disabled={salvando}
                     className="h-9 px-4 text-sm"
                   >
-                    Salvar
+                    {salvando
+                      ? "Salvando..."
+                      : "Salvar"}
                   </Button>
 
                   <Button
@@ -1243,6 +1643,7 @@ function DetalhesTransacaoLocal({
                     variante="voltar"
                     tamanho="sm"
                     onClick={descartarEdicao}
+                    disabled={salvando}
                     className="h-9 px-4 text-sm"
                   >
                     Descartar
@@ -1257,6 +1658,7 @@ function DetalhesTransacaoLocal({
                     variante="secundario"
                     tamanho="sm"
                     onClick={iniciarEdicao}
+                    disabled={salvando}
                     className="h-9 px-4 text-sm"
                   >
                     Editar
@@ -1267,6 +1669,7 @@ function DetalhesTransacaoLocal({
                     variante="cancelar"
                     tamanho="sm"
                     onClick={realizarCancelamento}
+                    disabled={salvando}
                     className="h-9 px-4 text-sm"
                   >
                     Cancelar
@@ -1294,12 +1697,10 @@ function DetalhesTransacaoLocal({
           />
 
           {ehSaidaHospital && (
-
             <Campo
               titulo="Responsável"
               valor={transacao.responsavel || "—"}
             />
-
           )}
 
         </section>
@@ -1310,9 +1711,118 @@ function DetalhesTransacaoLocal({
 
       <section className="mt-24 px-2">
 
-        <h2 className="mb-6 text-xl font-bold text-preto">
-          Bolsas Utilizadas
-        </h2>
+        <div className="mb-6 flex items-center justify-between">
+
+          <h2 className="text-xl font-bold text-preto">
+            Bolsas Utilizadas
+          </h2>
+
+          {emEdicao && (
+
+            <span className="text-sm font-semibold text-azul-1">
+              {bolsasExibidas.length} bolsa(s)
+            </span>
+
+          )}
+
+        </div>
+
+        {/* FORMULÁRIO DE INCLUSÃO */}
+
+        {podeEditarBolsas && (
+
+          <div className="mb-8 rounded-md border border-gray-300 bg-card p-5">
+
+            <h3 className="mb-5 text-lg font-semibold text-azul-1">
+              Adicionar bolsa
+            </h3>
+
+            <div className="grid grid-cols-[1fr_auto] items-end gap-5">
+
+              <div className="min-w-0">
+
+                <label
+                  htmlFor="bolsaSelecionada"
+                  className="mb-3 block text-sm font-semibold text-azul-1"
+                >
+                  Selecione uma bolsa
+                </label>
+
+                <select
+                  id="bolsaSelecionada"
+                  value={bolsaSelecionada}
+                  disabled={
+                    salvando ||
+                    bolsasDisponiveis.length === 0
+                  }
+                  onChange={(evento) => {
+                    setBolsaSelecionada(
+                      evento.target.value
+                    );
+
+                    setErro("");
+                  }}
+                  className={classeInput}
+                >
+
+                  <option value="">
+                    {bolsasDisponiveis.length === 0
+                      ? "Nenhuma bolsa elegível disponível"
+                      : "Selecione uma bolsa"}
+                  </option>
+
+                  {bolsasDisponiveis.map(
+                    (bolsa) => (
+
+                      <option
+                        key={bolsa.id}
+                        value={bolsa.id}
+                      >
+                        {bolsa.id}
+                        {" | "}
+                        {bolsa.tipo}
+                        {" | "}
+                        {bolsa.volume} mL
+                        {" | "}
+                        {bolsa.status}
+                        {" | Validade: "}
+                        {formatarData(
+                          bolsa.validade
+                        )}
+                      </option>
+
+                    )
+                  )}
+
+                </select>
+
+              </div>
+
+              <Button
+                type="button"
+                variante="secundario"
+                tamanho="sm"
+                disabled={
+                  !bolsaSelecionada ||
+                  salvando
+                }
+                onClick={adicionarBolsa}
+                className="h-9 px-5 text-sm"
+              >
+                + Adicionar bolsa
+              </Button>
+
+            </div>
+
+            <p className="mt-4 text-sm text-gray-600">
+              As alterações serão efetivadas somente após salvar a transação.
+            </p>
+
+          </div>
+
+        )}
+
+        {/* TABELA DE BOLSAS */}
 
         <div className="overflow-x-auto bg-card">
 
@@ -1342,13 +1852,21 @@ function DetalhesTransacaoLocal({
                   Validade
                 </th>
 
+                {podeEditarBolsas && (
+
+                  <th className="px-4 py-3">
+                    Ações
+                  </th>
+
+                )}
+
               </tr>
 
             </thead>
 
             <tbody>
 
-              {transacao.bolsas.map(
+              {bolsasExibidas.map(
                 (bolsa) => (
 
                   <tr
@@ -1358,16 +1876,26 @@ function DetalhesTransacaoLocal({
 
                     <td className="px-4 font-semibold">
 
-                      <Link
-                        href={obterHrefBolsa(
-                          bolsa.id
-                        )}
-                        aria-label={`Consultar detalhes da bolsa ${bolsa.id}`}
-                        title={`Consultar bolsa ${bolsa.id}`}
-                        className="font-semibold text-azul-1 hover:underline"
-                      >
-                        {bolsa.id}
-                      </Link>
+                      {emEdicao ? (
+
+                        <span className="text-azul-1">
+                          {bolsa.id}
+                        </span>
+
+                      ) : (
+
+                        <Link
+                          href={obterHrefBolsa(
+                            bolsa.id
+                          )}
+                          aria-label={`Consultar detalhes da bolsa ${bolsa.id}`}
+                          title={`Consultar bolsa ${bolsa.id}`}
+                          className="font-semibold text-azul-1 hover:underline"
+                        >
+                          {bolsa.id}
+                        </Link>
+
+                      )}
 
                     </td>
 
@@ -1380,24 +1908,54 @@ function DetalhesTransacaoLocal({
                     </td>
 
                     <td className="px-4 font-semibold">
-                      {formatarData(bolsa.coleta)}
+                      {formatarData(
+                        bolsa.coleta
+                      )}
                     </td>
 
                     <td className="px-4 font-semibold">
-                      {formatarData(bolsa.validade)}
+                      {formatarData(
+                        bolsa.validade
+                      )}
                     </td>
+
+                    {podeEditarBolsas && (
+
+                      <td className="px-4 py-3">
+
+                        <Button
+                          type="button"
+                          variante="cancelar"
+                          tamanho="sm"
+                          disabled={salvando}
+                          aria-label={`Remover bolsa ${bolsa.id}`}
+                          onClick={() =>
+                            removerBolsa(bolsa.id)
+                          }
+                          className="h-9 px-3 text-sm"
+                        >
+                          Remover
+                        </Button>
+
+                      </td>
+
+                    )}
 
                   </tr>
 
                 )
               )}
 
-              {transacao.bolsas.length === 0 && (
+              {bolsasExibidas.length === 0 && (
 
                 <tr>
 
                   <td
-                    colSpan={5}
+                    colSpan={
+                      podeEditarBolsas
+                        ? 6
+                        : 5
+                    }
                     className="px-4 py-12 text-gray-600"
                   >
                     Nenhuma bolsa vinculada à transação.
@@ -1413,12 +1971,24 @@ function DetalhesTransacaoLocal({
 
         </div>
 
-        {transacao.bolsas.length > 0 && (
+        {!emEdicao &&
+          bolsasExibidas.length > 0 && (
 
-          <p className="mt-3 text-sm text-gray-600">
-            Clique no ID de uma bolsa para consultar
-            seus detalhes e histórico de movimentações.
-          </p>
+            <p className="mt-3 text-sm text-gray-600">
+              Clique no ID de uma bolsa para consultar
+              seus detalhes e histórico de movimentações.
+            </p>
+
+        )}
+
+        {emEdicao &&
+          statusEditado === "Entregue" && (
+
+            <p className="mt-4 rounded-md bg-[#FFF0D4] px-4 py-3 text-sm font-medium text-azul-1">
+              Ao salvar com status Entregue, as bolsas
+              vinculadas serão retiradas do estoque correspondente.
+              Esta operação encerra a transação.
+            </p>
 
         )}
 
@@ -1451,6 +2021,7 @@ function DetalhesTransacaoLocal({
             }
             rows={5}
             value={observacoesEditadas}
+            disabled={salvando}
             onChange={(evento) => {
               setObservacoesEditadas(
                 evento.target.value
@@ -1484,7 +2055,7 @@ function DetalhesTransacaoLocal({
 
       </section>
 
-      {/* MENSAGENS DE OPERAÇÃO */}
+      {/* MENSAGENS */}
 
       {erro && (
 
@@ -1501,9 +2072,20 @@ function DetalhesTransacaoLocal({
 
         <p
           role="status"
-          className="mx-2 mt-6 rounded-md bg-card px-4 py-3 font-medium text-azul-1"
+          className="mx-2 mt-6 rounded-md bg-[#D0EEE8] px-4 py-3 font-medium text-azul-1"
         >
           {mensagem}
+        </p>
+
+      )}
+
+      {/* IDENTIFICAÇÃO DO AMBIENTE */}
+
+      {origemDemonstrativa && (
+
+        <p className="mt-12 px-2 text-xs text-gray-500">
+          Ambiente acadêmico — dados de exemplo.
+          Não destinado ao uso clínico.
         </p>
 
       )}
@@ -1514,13 +2096,6 @@ function DetalhesTransacaoLocal({
 
 // ======================================================
 // DETALHES DA TRANSAÇÃO - API
-//
-// GET    /transacoes/:id
-// GET    /transacoes/:id/itens
-// GET    /estoque
-// POST   /transacoes/:id/itens
-// PUT    /transacoes/:id/cancelar
-// DELETE /transacoes/:id/itens/:itemId
 // ======================================================
 
 function DetalhesTransacaoApi({
@@ -1591,7 +2166,7 @@ function DetalhesTransacaoApi({
     useState("Descarte");
 
   // ====================================================
-  // CONTROLE DAS OPERAÇÕES
+  // CONTROLE DE OPERAÇÕES
   // ====================================================
 
   const [operacao, setOperacao] =
@@ -1638,7 +2213,6 @@ function DetalhesTransacaoApi({
 
     async function carregarTransacaoApi() {
       try {
-
         const transacao =
           await buscarTransacaoPorIdApi(
             idConsulta
@@ -1750,9 +2324,6 @@ function DetalhesTransacaoApi({
 
   // ====================================================
   // CONSULTAR ESTOQUE
-  //
-  // Apenas registros retornados pela API são
-  // utilizados nas operações de inclusão.
   // ====================================================
 
   useEffect(() => {
@@ -1770,7 +2341,6 @@ function DetalhesTransacaoApi({
 
     async function carregarEstoqueApi() {
       try {
-
         const registros =
           await consultarEstoqueApi();
 
@@ -1828,7 +2398,7 @@ function DetalhesTransacaoApi({
   ]);
 
   // ====================================================
-  // ATUALIZAR DADOS AUTOMATICAMENTE
+  // ATUALIZAR DADOS
   // ====================================================
 
   function atualizarDadosApi() {
@@ -1850,7 +2420,7 @@ function DetalhesTransacaoApi({
   }
 
   // ====================================================
-  // IDENTIFICAR SITUAÇÃO DA CONSULTA
+  // SITUAÇÃO DA CONSULTA
   // ====================================================
 
   const idInvalido =
@@ -1883,7 +2453,7 @@ function DetalhesTransacaoApi({
       : [];
 
   // ====================================================
-  // INDICADORES DOS ITENS
+  // INDICADORES
   // ====================================================
 
   const itensAtivos =
@@ -1907,7 +2477,7 @@ function DetalhesTransacaoApi({
     );
 
   // ====================================================
-  // REGRAS DE NEGÓCIO
+  // REGRAS DE NEGÓCIO DA API
   // ====================================================
 
   const transacaoAtiva =
@@ -1923,9 +2493,6 @@ function DetalhesTransacaoApi({
     transacao.transacao_tipo ===
       "Saída por descarte" &&
     transacao.solicitacao_id === null;
-
-  // Não permite cancelar transações com itens,
-  // inclusive itens removidos.
 
   const podeCancelar =
     possuiPermissao &&
@@ -1943,9 +2510,6 @@ function DetalhesTransacaoApi({
 
   // ====================================================
   // BOLSAS DISPONÍVEIS
-  //
-  // Exclui bolsas com saída registrada e bolsas
-  // já vinculadas à transação.
   // ====================================================
 
   const bolsasDisponiveis =
@@ -2059,9 +2623,7 @@ function DetalhesTransacaoApi({
   }
 
   // ====================================================
-  // TRATAR FALHA DE ESCRITA
-  //
-  // Não repete automaticamente uma gravação.
+  // TRATAR FALHAS
   // ====================================================
 
   function tratarFalhaOperacao(
@@ -2118,10 +2680,6 @@ function DetalhesTransacaoApi({
 
   // ====================================================
   // ADICIONAR ITEM À TRANSAÇÃO
-  //
-  // POST /transacoes/:id/itens
-  //
-  // Registra imediatamente a saída da bolsa.
   // ====================================================
 
   async function adicionarBolsaReal() {
@@ -2190,7 +2748,6 @@ function DetalhesTransacaoApi({
     }
 
     try {
-
       const resultado =
         await adicionarItemTransacaoApi(
           transacaoId,
@@ -2222,9 +2779,7 @@ function DetalhesTransacaoApi({
   }
 
   // ====================================================
-  // CANCELAR TRANSAÇÃO
-  //
-  // PUT /transacoes/:id/cancelar
+  // CANCELAR TRANSAÇÃO DA API
   // ====================================================
 
   async function cancelarTransacaoReal() {
@@ -2252,7 +2807,6 @@ function DetalhesTransacaoApi({
     }
 
     try {
-
       const cancelada =
         await cancelarTransacaoApi(
           transacaoId
@@ -2277,11 +2831,6 @@ function DetalhesTransacaoApi({
 
   // ====================================================
   // REMOVER ITEM DA TRANSAÇÃO
-  //
-  // DELETE /transacoes/:id/itens/:itemId
-  //
-  // A remoção mantém o histórico e não devolve
-  // automaticamente a bolsa ao estoque.
   // ====================================================
 
   async function removerItemReal(
@@ -2328,7 +2877,6 @@ function DetalhesTransacaoApi({
     setItemEmRemocao(itemId);
 
     try {
-
       const removido =
         await removerItemTransacaoApi(
           transacaoId,
@@ -2363,7 +2911,7 @@ function DetalhesTransacaoApi({
   }
 
   // ====================================================
-  // INTERFACE DA PÁGINA
+  // INTERFACE DA API
   // ====================================================
 
   return (
@@ -2415,7 +2963,7 @@ function DetalhesTransacaoApi({
 
           </div>
 
-        )}
+      )}
 
       {/* ERRO DE CONSULTA */}
 
@@ -2429,9 +2977,9 @@ function DetalhesTransacaoApi({
             {estadoApi.mensagem}
           </div>
 
-        )}
+      )}
 
-      {/* ERRO NA OPERAÇÃO */}
+      {/* ERRO DE OPERAÇÃO */}
 
       {erroOperacao && (
 
@@ -2444,7 +2992,7 @@ function DetalhesTransacaoApi({
 
       )}
 
-      {/* CONFIRMAÇÃO DA OPERAÇÃO */}
+      {/* CONFIRMAÇÃO */}
 
       {mensagemOperacao && (
 
@@ -2592,11 +3140,9 @@ function DetalhesTransacaoApi({
                 }
                 className="h-9 px-4 text-sm"
               >
-
                 {operacao === "cancelar"
                   ? "Cancelando..."
                   : "Cancelar"}
-
               </Button>
 
             </div>
@@ -2777,7 +3323,7 @@ function DetalhesTransacaoApi({
 
                   </div>
 
-                  {/* BOTÃO ADICIONAR BOLSA */}
+                  {/* BOTÃO ADICIONAR */}
 
                   <Button
                     type="button"
@@ -2875,13 +3421,9 @@ function DetalhesTransacaoApi({
                       className="h-[86px] border-b border-gray-100 text-preto hover:bg-gray-50"
                     >
 
-                      {/* ID DO ITEM */}
-
                       <td className="px-4 font-medium">
                         {item.transacao_item_id}
                       </td>
-
-                      {/* ID DA BOLSA */}
 
                       <td className="px-4 font-semibold">
 
@@ -2908,13 +3450,9 @@ function DetalhesTransacaoApi({
 
                       </td>
 
-                      {/* ID DO ESTOQUE */}
-
                       <td className="px-4 font-medium">
                         {item.estoque_id}
                       </td>
-
-                      {/* DESTINO */}
 
                       <td className="px-4 font-medium">
 
@@ -2923,8 +3461,6 @@ function DetalhesTransacaoApi({
 
                       </td>
 
-                      {/* DATA DA SAÍDA */}
-
                       <td className="px-4 font-medium">
 
                         {formatarDataSaidaApi(
@@ -2932,8 +3468,6 @@ function DetalhesTransacaoApi({
                         )}
 
                       </td>
-
-                      {/* SITUAÇÃO */}
 
                       <td className="px-4">
 
@@ -3069,12 +3603,7 @@ function DetalhesTransacaoApi({
 }
 
 // ======================================================
-// PREPARAR PARÂMETROS RECEBIDOS PELA URL
-//
-// A propriedade key reinicia os estados quando
-// o identificador ou a origem são alterados.
-//
-// Nenhum identificador local é enviado à API.
+// PARÂMETROS RECEBIDOS PELA URL
 // ======================================================
 
 function DetalhesTransacaoComParametros() {
@@ -3105,7 +3634,9 @@ function DetalhesTransacaoComParametros() {
       obterSnapshotServidor
     );
 
-  // PROTEGER TODAS AS CONSULTAS NO SENAC
+  // ====================================================
+  // PROTEGER CONSULTAS
+  // ====================================================
 
   useEffect(() => {
     if (
@@ -3128,7 +3659,9 @@ function DetalhesTransacaoComParametros() {
     return null;
   }
 
+  // ====================================================
   // MODO LOCALHOST
+  // ====================================================
 
   if (USAR_MOCK) {
     if (!dataReferencia) {
@@ -3144,7 +3677,9 @@ function DetalhesTransacaoComParametros() {
     );
   }
 
-  // CONSULTA DA BASE COMPLEMENTAR
+  // ====================================================
+  // BASE COMPLEMENTAR
+  // ====================================================
 
   if (origemDemonstrativa) {
     if (!USAR_DEMONSTRACAO) {
@@ -3176,7 +3711,9 @@ function DetalhesTransacaoComParametros() {
     );
   }
 
-  // CONSULTA REAL DA API
+  // ====================================================
+  // CONSULTA DA API
+  // ====================================================
 
   return (
     <DetalhesTransacaoApi
@@ -3187,7 +3724,7 @@ function DetalhesTransacaoComParametros() {
 }
 
 // ======================================================
-// SUSPENSE NECESSÁRIO PARA EXPORTAÇÃO ESTÁTICA
+// EXPORTAÇÃO ESTÁTICA
 // ======================================================
 
 export default function DetalhesTransacaoPage() {
