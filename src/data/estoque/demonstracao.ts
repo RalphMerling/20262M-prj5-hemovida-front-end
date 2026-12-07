@@ -1,11 +1,6 @@
-
 // ======================================================
 // HEMOVIDA - MS2 ESTOQUE
-// Base de dados para demonstração acadêmica
-//
-// Esta base não realiza gravações no banco de dados.
-// Não altera o modo mock global do projeto.
-// Não substitui as requisições reais da API.
+// Base complementar de estoque e transações
 // ======================================================
 
 import {
@@ -24,17 +19,19 @@ import {
   criarTransacoesSimuladas,
   consultarTransacoesHoje,
   calcularDoadoresDoMes,
+  aplicarEdicoesDemonstracao,
+  atualizarTransacaoDemonstracao,
+  cancelarTransacaoDemonstracao,
+  obterBolsasElegiveisEdicao,
   type Transacao,
+  type DadosEdicaoTransacao,
 } from "./transacoes";
 
 // ======================================================
-// CONFIGURAÇÃO DA DEMONSTRAÇÃO
+// CONFIGURAÇÃO
 // ======================================================
 
 export const USAR_DADOS_DEMONSTRACAO_MS2 = true;
-
-// Mantém as datas das bolsas originais estáveis
-// durante a apresentação acadêmica.
 
 const DATA_BASE_DEMONSTRACAO = "2026-12-07";
 
@@ -68,7 +65,7 @@ const TIPOS_DOACOES: TipoSanguineo[] = [
 ];
 
 // ======================================================
-// TIPOS DA BASE DEMONSTRATIVA
+// TIPOS DE DADOS
 // ======================================================
 
 export type RegistroDemonstracao<T> = {
@@ -82,13 +79,38 @@ export type BaseDemonstracao = {
 };
 
 // ======================================================
+// NORMALIZAR IDENTIFICADORES
+// ======================================================
+
+function normalizarId(id: string): string {
+  return id.trim().toUpperCase();
+}
+
+// ======================================================
+// ORDENAR TRANSAÇÕES
+// ======================================================
+
+function ordenarTransacoes(
+  transacoes: readonly Transacao[]
+): Transacao[] {
+  return [...transacoes].sort(
+    (a, b) =>
+      b.data.localeCompare(a.data) ||
+      b.id.localeCompare(
+        a.id,
+        "pt-BR",
+        { numeric: true }
+      )
+  );
+}
+
+// ======================================================
 // GERAR BOLSAS E DOAÇÕES COMPLEMENTARES
 // ======================================================
 
 function criarDoacoesDemonstracao(
   dataReferencia: string
 ): BaseDemonstracao {
-
   const bolsas: Bolsa[] = [];
 
   const transacoes: Transacao[] = [];
@@ -96,9 +118,7 @@ function criarDoacoesDemonstracao(
   let indice = 0;
 
   for (const plano of PLANO_DOACOES) {
-
     for (let i = 0; i < plano.quantidade; i++) {
-
       const numero = 1001 + indice;
 
       const tipo =
@@ -189,25 +209,17 @@ function criarDoacoesDemonstracao(
 }
 
 // ======================================================
-// OBTER BASE COMPLETA DE DEMONSTRAÇÃO
+// OBTER BASE ORIGINAL
 //
-// Não utiliza o sessionStorage do mock local.
+// Mantém os registros iniciais independentes
+// das alterações realizadas durante a sessão.
 //
-// Preserva:
-// - 46 bolsas iniciais;
-// - Transações originais;
-// - Doações complementares;
-// - IDs estáveis;
-// - Datas de entrada e validade;
-// - Recalculo dos status.
-//
-// Os dados reais da API permanecem separados.
+// As alterações são aplicadas posteriormente.
 // ======================================================
 
-export function obterBaseDemonstracao(
+export function obterBaseOriginalDemonstracao(
   dataReferencia: string = obterDataHoje()
 ): BaseDemonstracao {
-
   const bolsasOriginais =
     criarBolsasSimuladas(
       DATA_BASE_DEMONSTRACAO
@@ -241,21 +253,15 @@ export function obterBaseDemonstracao(
 
   const bolsas = [
     ...bolsasOriginais,
+
     ...doacoesComplementares.bolsas,
   ];
 
-  const transacoes = [
+  const transacoes = ordenarTransacoes([
     ...transacoesOriginais,
+
     ...doacoesComplementares.transacoes,
-  ].sort(
-    (a, b) =>
-      b.data.localeCompare(a.data) ||
-      b.id.localeCompare(
-        a.id,
-        "pt-BR",
-        { numeric: true }
-      )
-  );
+  ]);
 
   return {
     bolsas,
@@ -264,42 +270,70 @@ export function obterBaseDemonstracao(
 }
 
 // ======================================================
-// OBTER BOLSAS DEMONSTRATIVAS
+// OBTER BASE COMPLETA ATUALIZADA
+//
+// Aplica as alterações realizadas nas transações.
+//
+// Transações pendentes:
+// - Preservam as bolsas no estoque;
+// - Mantêm as vinculações.
+//
+// Transações canceladas:
+// - Não registram movimentação de saída.
+//
+// Transações concluídas:
+// - Atualizam o estoque;
+// - Preservam o histórico.
+// ======================================================
+
+export function obterBaseDemonstracao(
+  dataReferencia: string = obterDataHoje()
+): BaseDemonstracao {
+  const baseOriginal =
+    obterBaseOriginalDemonstracao(
+      dataReferencia
+    );
+
+  return aplicarEdicoesDemonstracao(
+    baseOriginal,
+    dataReferencia
+  );
+}
+
+// ======================================================
+// OBTER BOLSAS
 // ======================================================
 
 export function obterBolsasDemonstracao(
   dataReferencia: string = obterDataHoje()
 ): Bolsa[] {
-
   return obterBaseDemonstracao(
     dataReferencia
   ).bolsas;
 }
 
 // ======================================================
-// OBTER TRANSAÇÕES DEMONSTRATIVAS
+// OBTER TRANSAÇÕES
 // ======================================================
 
 export function obterTransacoesDemonstracao(
   dataReferencia: string = obterDataHoje()
 ): Transacao[] {
-
   return obterBaseDemonstracao(
     dataReferencia
   ).transacoes;
 }
 
 // ======================================================
-// BUSCAR BOLSA DEMONSTRATIVA
+// BUSCAR BOLSA
 // ======================================================
 
 export function buscarBolsaDemonstracao(
   id: string,
   dataReferencia: string = obterDataHoje()
 ): Bolsa | null {
-
   const idNormalizado =
-    id.trim().toUpperCase();
+    normalizarId(id);
 
   return (
     obterBolsasDemonstracao(
@@ -312,16 +346,15 @@ export function buscarBolsaDemonstracao(
 }
 
 // ======================================================
-// BUSCAR TRANSAÇÃO DEMONSTRATIVA
+// BUSCAR TRANSAÇÃO
 // ======================================================
 
 export function buscarTransacaoDemonstracao(
   id: string,
   dataReferencia: string = obterDataHoje()
 ): Transacao | null {
-
   const idNormalizado =
-    id.trim().toUpperCase();
+    normalizarId(id);
 
   return (
     obterTransacoesDemonstracao(
@@ -334,20 +367,167 @@ export function buscarTransacaoDemonstracao(
 }
 
 // ======================================================
-// CALCULAR INDICADORES DA DEMONSTRAÇÃO
+// OBTER BOLSAS ELEGÍVEIS PARA EDIÇÃO
+//
+// Considera:
+// - Situação atual da bolsa;
+// - Tipo da transação;
+// - Tipo sanguíneo;
+// - Validade;
+// - Outras transações pendentes;
+// - Reservas de solicitações hospitalares.
+// ======================================================
+
+export function obterBolsasParaEdicaoDemonstracao(
+  idTransacao: string,
+  dataReferencia: string = obterDataHoje()
+): Bolsa[] {
+  try {
+    if (!USAR_DADOS_DEMONSTRACAO_MS2) {
+      return [];
+    }
+
+    const base =
+      obterBaseDemonstracao(
+        dataReferencia
+      );
+
+    const idNormalizado =
+      normalizarId(idTransacao);
+
+    const transacao =
+      base.transacoes.find(
+        (item) =>
+          item.id === idNormalizado
+      );
+
+    if (!transacao) {
+      return [];
+    }
+
+    if (
+      transacao.status !== "Pendente"
+    ) {
+      return [];
+    }
+
+    return obterBolsasElegiveisEdicao(
+      transacao,
+
+      base.bolsas,
+
+      base.transacoes,
+
+      dataReferencia,
+
+      "demonstracao"
+    );
+  } catch {
+    return [];
+  }
+}
+
+// ======================================================
+// SALVAR ALTERAÇÕES DE UMA TRANSAÇÃO
+//
+// Utiliza a base original para impedir
+// que uma movimentação seja aplicada duas vezes.
+// ======================================================
+
+export function editarTransacaoDemonstracao(
+  id: string,
+  dados: DadosEdicaoTransacao,
+  dataReferencia: string = obterDataHoje()
+): boolean {
+  try {
+    if (!USAR_DADOS_DEMONSTRACAO_MS2) {
+      return false;
+    }
+
+    const idNormalizado =
+      normalizarId(id);
+
+    if (
+      !/^TR-\d{3,}$/.test(idNormalizado)
+    ) {
+      return false;
+    }
+
+    const baseOriginal =
+      obterBaseOriginalDemonstracao(
+        dataReferencia
+      );
+
+    return atualizarTransacaoDemonstracao(
+      baseOriginal,
+
+      idNormalizado,
+
+      dados,
+
+      dataReferencia
+    );
+  } catch {
+    return false;
+  }
+}
+
+// ======================================================
+// CANCELAR TRANSAÇÃO PENDENTE
+// ======================================================
+
+export function realizarCancelamentoDemonstracao(
+  id: string,
+  dataReferencia: string = obterDataHoje()
+): boolean {
+  try {
+    if (!USAR_DADOS_DEMONSTRACAO_MS2) {
+      return false;
+    }
+
+    const idNormalizado =
+      normalizarId(id);
+
+    if (
+      !/^TR-\d{3,}$/.test(idNormalizado)
+    ) {
+      return false;
+    }
+
+    const baseOriginal =
+      obterBaseOriginalDemonstracao(
+        dataReferencia
+      );
+
+    return cancelarTransacaoDemonstracao(
+      baseOriginal,
+
+      idNormalizado,
+
+      dataReferencia
+    );
+  } catch {
+    return false;
+  }
+}
+
+// ======================================================
+// CALCULAR INDICADORES
+//
+// Utiliza os dados atualizados do estoque.
 //
 // Nenhuma quantidade é fixada no Dashboard.
-// Os indicadores são calculados a partir dos registros.
 // ======================================================
 
 export function obterResumoDemonstracao(
   dataReferencia: string = obterDataHoje()
 ) {
-
-  const { bolsas, transacoes } =
-    obterBaseDemonstracao(
-      dataReferencia
-    );
+  const {
+    bolsas,
+    transacoes,
+  } = obterBaseDemonstracao(
+    dataReferencia
+  );
 
   const resumoEstoque =
     calcularResumoEstoque(bolsas);
@@ -356,7 +536,8 @@ export function obterResumoDemonstracao(
     calcularEstoquePorTipo(bolsas);
 
   return {
-    totalBolsas: resumoEstoque.total,
+    totalBolsas:
+      resumoEstoque.total,
 
     bolsasDisponiveis:
       resumoEstoque.disponiveis,
@@ -387,5 +568,5 @@ export function obterResumoDemonstracao(
 }
 
 // ======================================================
-// FIM - BASE DE DEMONSTRAÇÃO DO MS2 ESTOQUE
+// FIM - MS2 ESTOQUE
 // ======================================================
