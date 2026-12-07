@@ -1,170 +1,64 @@
+
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
+
 import {
+  useEffect,
   useMemo,
   useState,
   useSyncExternalStore,
 } from "react";
+
 import { Search } from "lucide-react";
 
 // ======================================================
-// INÍCIO - MS2 ESTOQUE
-// Integração com os componentes compartilhados da Bia
+// MS2 - ESTOQUE
+// Componentes compartilhados da Bia
 // ======================================================
 
 import { MENU_ESTOQUE } from "@/auth/menus";
-import { lerSessao, CARGO_POR_PERFIL } from "@/auth/sessao";
+
+import {
+  lerSessao,
+  CARGO_POR_PERFIL,
+} from "@/auth/sessao";
+
 import { Sidebar } from "@/components/layout/Sidebar";
+
 import {
   Button,
   ButtonLink,
 } from "@/components/ui/Button";
 
-// FIM - MS2 ESTOQUE
+// ======================================================
+// CONFIGURAÇÃO COMPARTILHADA DA API
+// ======================================================
 
-// TIPOS DE DADOS
-type StatusSolicitacao =
-  | "Entregue"
-  | "Pendente"
-  | "Cancelada";
+import { USAR_MOCK } from "@/services/api";
 
-type Solicitacao = {
-  id: string;
-  data: string;
-  hospital: string;
-  tipoSanguineo: string;
-  status: StatusSolicitacao;
-};
+// ======================================================
+// BASE COMPARTILHADA DE SOLICITAÇÕES
+// ======================================================
 
-// HOSPITAIS UTILIZADOS NA SIMULAÇÃO
-// Mantidos conforme o arquivo original.
-const hospitais = [
-  "Hosp Munic Souza Aguiar",
-  "Hosp Munic Miguel Couto",
-  "Hosp Munic Salgado Filho",
-  "Hosp Munic Pedro II",
-  "Hosp Munic Lourenço Jorge",
-  "Hosp Munic Rocha Faria",
-  "Hosp Est Getúlio Vargas",
-];
+import {
+  inscreverSolicitacoes,
+  obterSnapshotSolicitacoes,
+  obterSnapshotSolicitacoesServidor,
+  pesquisarSolicitacoes,
+  type Solicitacao,
+  type StatusSolicitacao,
+} from "@/data/estoque/solicitacoes";
 
-// TIPOS SANGUÍNEOS
-const tiposSanguineos = [
-  "O+",
-  "A+",
-  "B+",
-  "O-",
-  "AB+",
-  "A-",
-  "B-",
-  "AB-",
-];
-
-// PRIMEIROS REGISTROS DO WIREFRAME
-const registrosIniciais: {
-  hospital: string;
-  tipo: string;
-  status: StatusSolicitacao;
-}[] = [
-  {
-    hospital: hospitais[0],
-    tipo: "O+",
-    status: "Entregue",
-  },
-  {
-    hospital: hospitais[1],
-    tipo: "A-",
-    status: "Entregue",
-  },
-  {
-    hospital: hospitais[2],
-    tipo: "O+",
-    status: "Entregue",
-  },
-  {
-    hospital: hospitais[3],
-    tipo: "B+",
-    status: "Pendente",
-  },
-  {
-    hospital: hospitais[4],
-    tipo: "AB+",
-    status: "Entregue",
-  },
-  {
-    hospital: hospitais[5],
-    tipo: "A+",
-    status: "Pendente",
-  },
-  {
-    hospital: hospitais[6],
-    tipo: "O-",
-    status: "Entregue",
-  },
-  {
-    hospital: hospitais[0],
-    tipo: "B-",
-    status: "Cancelada",
-  },
-];
-
-// GERAR 42 SOLICITAÇÕES SIMULADAS
-// IDs: TR-009 ATÉ TR-050
-// MS2 ESTOQUE: lógica original preservada.
-const solicitacoes: Solicitacao[] = Array.from(
-  { length: 42 },
-  (_, indice) => {
-    const numero = indice + 9;
-
-    const data = new Date(
-      Date.UTC(2026, 9, numero)
-    );
-
-    if (indice < registrosIniciais.length) {
-      const registro = registrosIniciais[indice];
-
-      return {
-        id: `TR-${String(numero).padStart(3, "0")}`,
-        data: data.toISOString().slice(0, 10),
-        hospital: registro.hospital,
-        tipoSanguineo: registro.tipo,
-        status: registro.status,
-      };
-    }
-
-    const indiceAdicional = numero - 17;
-
-    let status: StatusSolicitacao = "Entregue";
-
-    if (numero % 9 === 0) {
-      status = "Cancelada";
-    } else if (numero % 4 === 0) {
-      status = "Pendente";
-    }
-
-    return {
-      id: `TR-${String(numero).padStart(3, "0")}`,
-      data: data.toISOString().slice(0, 10),
-      hospital:
-        hospitais[
-          indiceAdicional % hospitais.length
-        ],
-      tipoSanguineo:
-        tiposSanguineos[
-          indiceAdicional % tiposSanguineos.length
-        ],
-      status,
-    };
-  }
-);
-
+// ======================================================
 // CONFIGURAÇÃO DA PAGINAÇÃO
+// ======================================================
+
 const ITENS_POR_PAGINA = 8;
 
 // ======================================================
-// MS2 - ESTOQUE
-// Identificação do usuário autenticado
+// IDENTIFICAÇÃO DO NAVEGADOR
 // ======================================================
 
 function inscreverNavegador() {
@@ -179,13 +73,54 @@ function estaNoServidor() {
   return false;
 }
 
+// ======================================================
+// RECUPERAR USUÁRIO AUTENTICADO
+// ======================================================
+
+function useUsuarioEstoque() {
+  const noNavegador = useSyncExternalStore(
+    inscreverNavegador,
+    estaNoNavegador,
+    estaNoServidor
+  );
+
+  const sessao = noNavegador
+    ? lerSessao()
+    : null;
+
+  return {
+    noNavegador,
+
+    possuiSessao: Boolean(sessao?.token),
+
+    usuarioEstoque: {
+      nome: sessao?.nome ?? "",
+
+      cargo: sessao
+        ? CARGO_POR_PERFIL[sessao.perfil]
+        : "",
+    },
+  };
+}
+
+// ======================================================
 // FORMATAR DATA
+// ======================================================
+
 function formatarData(data: string): string {
-  const [ano, mes, dia] = data.split("-");
+  const [ano, mes, dia] =
+    data.split("-");
+
   return `${dia}/${mes}/${ano}`;
 }
 
+// ======================================================
 // CORES DOS STATUS
+//
+// Inclui o status Aprovada, utilizando a mesma
+// cor da página de detalhes da solicitação.
+// ======================================================
+
 function corStatus(
   status: StatusSolicitacao
 ): string {
@@ -196,87 +131,160 @@ function corStatus(
     case "Pendente":
       return "bg-[#FFF0D4]";
 
+    case "Aprovada":
+      return "bg-[#CDE9D5]";
+
     case "Cancelada":
       return "bg-[#F9D4D8]";
   }
 }
 
 // ======================================================
-// MS2 ESTOQUE
-// Lista de Solicitações adaptada ao Design System da Bia.
+// CABEÇALHO COMPARTILHADO DA TABELA
 //
-// Funcionalidades preservadas:
-// - Pesquisa
-// - Dados simulados
-// - Tabela
-// - Paginação
-// - Consulta de detalhes
-// - Navegação para Lista de Transações
+// Preserva as seis colunas do layout original.
 // ======================================================
 
-export default function SolicitacoesPage() {
+function CabecalhoTabela() {
+  return (
+    <thead className="bg-[#D1E1F1] text-azul-1">
+      <tr>
+        <th className="px-4 py-3">
+          ID da Solicitação
+        </th>
+
+        <th className="px-4 py-3">
+          Data
+        </th>
+
+        <th className="px-4 py-3">
+          Hospital Solicitante
+        </th>
+
+        <th className="px-4 py-3">
+          Tipo Sanguíneo
+        </th>
+
+        <th className="px-4 py-3">
+          Status
+        </th>
+
+        <th className="px-4 py-3">
+          Detalhes
+        </th>
+      </tr>
+    </thead>
+  );
+}
+
+// ======================================================
+// MS2 - ESTOQUE
+// LISTA DE SOLICITAÇÕES - MODO MOCK
+//
+// Utiliza a base compartilhada de solicitações.
+//
+// As alterações realizadas na página de detalhes
+// são recuperadas automaticamente.
+//
+// Preserva:
+// - Identificação do usuário.
+// - Pesquisa.
+// - Tabela.
+// - Paginação.
+// - Consulta de detalhes.
+// - Navegação para Transações.
+// ======================================================
+
+function SolicitacoesMock() {
+  // ====================================================
+  // RECUPERAR USUÁRIO AUTENTICADO
+  // ====================================================
+
+  const { usuarioEstoque } =
+    useUsuarioEstoque();
 
   // ====================================================
-  // MS2 - ESTOQUE
-  // Recuperação do usuário autenticado
+  // MONITORAR A BASE COMPARTILHADA
+  //
+  // O snapshot é uma string estável.
+  // Evita renderizações infinitas.
+  //
+  // Atualizações são recuperadas pelo evento
+  // compartilhado de solicitações.
   // ====================================================
 
-  const noNavegador = useSyncExternalStore(
-    inscreverNavegador,
-    estaNoNavegador,
-    estaNoServidor
+  const snapshot = useSyncExternalStore(
+    inscreverSolicitacoes,
+    obterSnapshotSolicitacoes,
+    obterSnapshotSolicitacoesServidor
   );
 
-  const sessao = noNavegador ? lerSessao() : null;
+  // ====================================================
+  // RECUPERAR SOLICITAÇÕES ATUALIZADAS
+  // ====================================================
 
-  const usuarioEstoque = {
-    nome: sessao?.nome ?? "",
-    cargo: sessao
-      ? CARGO_POR_PERFIL[sessao.perfil]
-      : "",
-  };
+  const solicitacoes = useMemo(
+    () => JSON.parse(snapshot) as Solicitacao[],
+    [snapshot]
+  );
 
+  // ====================================================
   // PESQUISA E PAGINAÇÃO
-  const [busca, setBusca] = useState("");
+  // ====================================================
+
+  const [busca, setBusca] =
+    useState("");
 
   const [paginaAtual, setPaginaAtual] =
     useState(1);
 
+  // ====================================================
   // FILTRAR SOLICITAÇÕES
-  const solicitacoesFiltradas = useMemo(() => {
-    const termo = busca.trim().toLowerCase();
+  //
+  // Utiliza a função de pesquisa compartilhada.
+  //
+  // Permite pesquisar por:
+  // - ID da solicitação.
+  // - Hospital solicitante.
+  // - Profissional solicitante.
+  // - Tipo sanguíneo.
+  // - Status.
+  // - ID da bolsa vinculada.
+  // - Data.
+  //
+  // Pesquisa exata por tipo sanguíneo e status.
+  // ====================================================
 
-    if (!termo) {
-      return solicitacoes;
-    }
+  const solicitacoesFiltradas = useMemo(
+    () =>
+      pesquisarSolicitacoes(
+        solicitacoes,
+        busca
+      ),
+    [solicitacoes, busca]
+  );
 
-    return solicitacoes.filter((solicitacao) => {
-      return (
-        solicitacao.id.toLowerCase().includes(termo) ||
-        solicitacao.hospital
-          .toLowerCase()
-          .includes(termo) ||
-        solicitacao.tipoSanguineo
-          .toLowerCase()
-          .includes(termo) ||
-        solicitacao.status
-          .toLowerCase()
-          .includes(termo) ||
-        formatarData(solicitacao.data).includes(termo)
-      );
-    });
-  }, [busca]);
-
+  // ====================================================
   // PAGINAÇÃO
+  // ====================================================
+
   const totalPaginas = Math.max(
     1,
+
     Math.ceil(
-      solicitacoesFiltradas.length / ITENS_POR_PAGINA
+      solicitacoesFiltradas.length /
+        ITENS_POR_PAGINA
     )
   );
 
+  const paginaExibida = Math.min(
+    paginaAtual,
+    totalPaginas
+  );
+
   const inicio =
-    (paginaAtual - 1) * ITENS_POR_PAGINA;
+    (paginaExibida - 1) *
+    ITENS_POR_PAGINA;
 
   const solicitacoesPagina =
     solicitacoesFiltradas.slice(
@@ -284,28 +292,35 @@ export default function SolicitacoesPage() {
       inicio + ITENS_POR_PAGINA
     );
 
+  // ====================================================
   // ATUALIZAR PESQUISA
+  // ====================================================
+
   function atualizarBusca(valor: string) {
     setBusca(valor);
     setPaginaAtual(1);
   }
 
+  // ====================================================
+  // INTERFACE DA PÁGINA
+  // ====================================================
+
   return (
     <div className="flex min-h-screen bg-cinza-azulado">
 
-      {/* ========================================
-          MS2 ESTOQUE
-          Sidebar compartilhada criada pela Bia
-          ======================================== */}
+      {/* SIDEBAR COMPARTILHADA DA BIA */}
+
       <Sidebar
         itens={MENU_ESTOQUE}
         usuario={usuarioEstoque}
       />
 
       {/* CONTEÚDO PRINCIPAL */}
+
       <main className="min-w-0 flex-1 px-10 py-12">
 
         {/* BARRA DE PESQUISA */}
+
         <form
           role="search"
           onSubmit={(evento) =>
@@ -319,12 +334,13 @@ export default function SolicitacoesPage() {
             aria-label="Buscar solicitação"
             value={busca}
             onChange={(evento) =>
-              atualizarBusca(evento.target.value)
+              atualizarBusca(
+                evento.target.value
+              )
             }
             className="w-full px-4 py-3 text-preto outline-none placeholder:text-preto/50"
           />
 
-          {/* MS2 ESTOQUE: BUTTON DA BIA */}
           <Button
             type="submit"
             variante="suave"
@@ -340,45 +356,48 @@ export default function SolicitacoesPage() {
         </form>
 
         {/* TÍTULO */}
-        <h1 className="mb-10 text-2xl font-bold text-azul-1">
+
+        <h1 className="mb-8 text-2xl font-bold text-azul-1">
           Solicitações dos Hospitais
         </h1>
 
+        {/* RESUMO DOS RESULTADOS DA PESQUISA */}
+
+        {busca.trim() && (
+          <div className="mb-6 flex items-center justify-between">
+
+            <p
+              role="status"
+              className="text-sm font-medium text-azul-1"
+            >
+              {solicitacoesFiltradas.length}
+              {" solicitação(ões) encontrada(s)."}
+            </p>
+
+            <Button
+              type="button"
+              variante="voltar"
+              tamanho="sm"
+              onClick={() =>
+                atualizarBusca("")
+              }
+            >
+              Limpar pesquisa
+            </Button>
+
+          </div>
+        )}
+
         {/* TABELA DE SOLICITAÇÕES */}
+
         <div className="overflow-x-auto bg-card">
+
           <table className="w-full border-collapse text-center text-sm">
 
-            {/* CABEÇALHO */}
-            <thead className="bg-[#D1E1F1] text-azul-1">
-              <tr>
-                <th className="px-4 py-3">
-                  ID da Solicitação
-                </th>
+            <CabecalhoTabela />
 
-                <th className="px-4 py-3">
-                  Data
-                </th>
-
-                <th className="px-4 py-3">
-                  Hospital Solicitante
-                </th>
-
-                <th className="px-4 py-3">
-                  Tipo Sanguíneo
-                </th>
-
-                <th className="px-4 py-3">
-                  Status
-                </th>
-
-                <th className="px-4 py-3">
-                  Detalhes
-                </th>
-              </tr>
-            </thead>
-
-            {/* REGISTROS */}
             <tbody>
+
               {solicitacoesPagina.map(
                 (solicitacao) => (
                   <tr
@@ -387,11 +406,13 @@ export default function SolicitacoesPage() {
                   >
 
                     {/* ID DA SOLICITAÇÃO */}
+
                     <td className="px-4 font-semibold">
                       {solicitacao.id}
                     </td>
 
                     {/* DATA */}
+
                     <td className="px-4">
                       {formatarData(
                         solicitacao.data
@@ -399,16 +420,19 @@ export default function SolicitacoesPage() {
                     </td>
 
                     {/* HOSPITAL SOLICITANTE */}
+
                     <td className="px-4 font-medium">
                       {solicitacao.hospital}
                     </td>
 
                     {/* TIPO SANGUÍNEO */}
+
                     <td className="px-4 font-semibold">
                       {solicitacao.tipoSanguineo}
                     </td>
 
                     {/* STATUS */}
+
                     <td className="px-4">
                       <span
                         className={`inline-block min-w-28 rounded-full px-3 py-2 font-medium text-azul-1 ${corStatus(
@@ -420,9 +444,13 @@ export default function SolicitacoesPage() {
                     </td>
 
                     {/* DETALHES */}
+
                     <td className="px-4">
+
                       <Link
-                        href={`/admin/estoque/solicitacoes/detalhe?id=${solicitacao.id}`}
+                        href={`/admin/estoque/solicitacoes/detalhe?id=${encodeURIComponent(
+                          solicitacao.id
+                        )}`}
                         aria-label={`Detalhes da solicitação ${solicitacao.id}`}
                         title={`Consultar ${solicitacao.id}`}
                         className="inline-flex rounded p-2 text-azul-1 hover:bg-azul-3/30"
@@ -432,12 +460,15 @@ export default function SolicitacoesPage() {
                           aria-hidden="true"
                         />
                       </Link>
+
                     </td>
+
                   </tr>
                 )
               )}
 
-              {/* SEM RESULTADOS */}
+              {/* NENHUMA SOLICITAÇÃO ENCONTRADA */}
+
               {solicitacoesPagina.length === 0 && (
                 <tr>
                   <td
@@ -448,27 +479,34 @@ export default function SolicitacoesPage() {
                   </td>
                 </tr>
               )}
+
             </tbody>
+
           </table>
+
         </div>
 
         {/* PAGINAÇÃO */}
+
         <div className="mt-12 flex items-center justify-between">
 
-          {/* CONTROLES DE PAGINAÇÃO */}
           <div className="flex items-center gap-3">
 
             {/* PÁGINA ANTERIOR */}
+
             <Button
               type="button"
               variante="suave"
               tamanho="sm"
               onClick={() =>
-                setPaginaAtual((pagina) =>
-                  Math.max(1, pagina - 1)
+                setPaginaAtual(
+                  Math.max(
+                    1,
+                    paginaExibida - 1
+                  )
                 )
               }
-              disabled={paginaAtual === 1}
+              disabled={paginaExibida === 1}
               aria-label="Página anterior"
               className="min-w-8 !px-2 !py-1 text-base"
             >
@@ -476,6 +514,7 @@ export default function SolicitacoesPage() {
             </Button>
 
             {/* NÚMEROS DAS PÁGINAS */}
+
             {Array.from(
               { length: totalPaginas },
               (_, indice) => indice + 1
@@ -484,7 +523,7 @@ export default function SolicitacoesPage() {
                 key={pagina}
                 type="button"
                 variante={
-                  paginaAtual === pagina
+                  paginaExibida === pagina
                     ? "secundario"
                     : "suave"
                 }
@@ -492,9 +531,12 @@ export default function SolicitacoesPage() {
                 onClick={() =>
                   setPaginaAtual(pagina)
                 }
+                disabled={
+                  solicitacoesFiltradas.length === 0
+                }
                 aria-label={`Página ${pagina}`}
                 aria-current={
-                  paginaAtual === pagina
+                  paginaExibida === pagina
                     ? "page"
                     : undefined
                 }
@@ -505,49 +547,60 @@ export default function SolicitacoesPage() {
             ))}
 
             {/* PRÓXIMA PÁGINA */}
+
             <Button
               type="button"
               variante="suave"
               tamanho="sm"
               onClick={() =>
-                setPaginaAtual((pagina) =>
+                setPaginaAtual(
                   Math.min(
                     totalPaginas,
-                    pagina + 1
+                    paginaExibida + 1
                   )
                 )
               }
               disabled={
-                paginaAtual === totalPaginas
+                paginaExibida === totalPaginas
               }
               aria-label="Próxima página"
               className="min-w-8 !px-2 !py-1 text-base"
             >
               ›
             </Button>
+
           </div>
 
-          {/* CONTADOR */}
-          <p className="text-sm font-semibold text-preto">
+          {/* CONTADOR DE REGISTROS */}
+
+          <p
+            className="text-sm font-semibold text-preto"
+            aria-live="polite"
+          >
             {solicitacoesFiltradas.length === 0
               ? 0
               : inicio + 1}
+
             {" - "}
+
             {Math.min(
               inicio + ITENS_POR_PAGINA,
               solicitacoesFiltradas.length
             )}
+
             {" de "}
-            {solicitacoesFiltradas.length} solicitações
+
+            {solicitacoesFiltradas.length}
+
+            {" solicitações"}
           </p>
+
         </div>
 
-        {/* ========================================
-            MS2 ESTOQUE
-            Botão Voltar padronizado da Bia
-            Destino: Lista de Transações
-            ======================================== */}
+        {/* BOTÃO VOLTAR PADRONIZADO DA BIA */}
+
         <div className="mt-14 flex justify-end">
+
           <ButtonLink
             href="/admin/estoque/transacoes"
             variante="voltar"
@@ -556,8 +609,251 @@ export default function SolicitacoesPage() {
           >
             Voltar
           </ButtonLink>
+
         </div>
+
       </main>
+
     </div>
   );
 }
+
+// ======================================================
+// MS2 - ESTOQUE
+// LISTA DE SOLICITAÇÕES - MODO REAL
+//
+// Enquanto a integração das solicitações hospitalares
+// não estiver concluída:
+//
+// - Preserva o layout original.
+// - Mantém a pesquisa desabilitada.
+// - Mantém a paginação desabilitada.
+// - Não apresenta registros fictícios.
+// - Não apresenta informações técnicas ao usuário.
+//
+// A ausência de sessão válida redireciona
+// automaticamente para o login.
+// ======================================================
+
+function SolicitacoesApi() {
+  // ====================================================
+  // NAVEGAÇÃO
+  // ====================================================
+
+  const router = useRouter();
+
+  // ====================================================
+  // RECUPERAR USUÁRIO AUTENTICADO
+  // ====================================================
+
+  const {
+    noNavegador,
+    possuiSessao,
+    usuarioEstoque,
+  } = useUsuarioEstoque();
+
+  // ====================================================
+  // REDIRECIONAMENTO AUTOMÁTICO PARA LOGIN
+  // ====================================================
+
+  useEffect(() => {
+    if (
+      noNavegador &&
+      !possuiSessao
+    ) {
+      router.replace("/admin/login");
+    }
+  }, [
+    noNavegador,
+    possuiSessao,
+    router,
+  ]);
+
+  // ====================================================
+  // PROTEGER A INTERFACE DURANTE A VERIFICAÇÃO
+  // DA SESSÃO E O REDIRECIONAMENTO
+  // ====================================================
+
+  if (
+    !noNavegador ||
+    !possuiSessao
+  ) {
+    return null;
+  }
+
+  // ====================================================
+  // INTERFACE DA PÁGINA - MODO REAL
+  // ====================================================
+
+  return (
+    <div className="flex min-h-screen bg-cinza-azulado">
+
+      {/* SIDEBAR COMPARTILHADA DA BIA */}
+
+      <Sidebar
+        itens={MENU_ESTOQUE}
+        usuario={usuarioEstoque}
+      />
+
+      {/* CONTEÚDO PRINCIPAL */}
+
+      <main className="min-w-0 flex-1 px-10 py-12">
+
+        {/* BARRA DE PESQUISA */}
+
+        <div className="mb-10 flex overflow-hidden rounded-md border border-gray-300 bg-card">
+
+          <input
+            type="search"
+            placeholder="Buscar solicitação"
+            aria-label="Buscar solicitação"
+            disabled
+            className="w-full cursor-not-allowed bg-gray-100 px-4 py-3 text-preto outline-none placeholder:text-preto/50"
+          />
+
+          <Button
+            type="button"
+            variante="suave"
+            tamanho="sm"
+            aria-label="Pesquisar solicitações"
+            disabled
+            className="rounded-none border-l border-gray-300 px-5"
+          >
+            <Search
+              size={22}
+              aria-hidden="true"
+            />
+          </Button>
+
+        </div>
+
+        {/* TÍTULO */}
+
+        <h1 className="mb-8 text-2xl font-bold text-azul-1">
+          Solicitações dos Hospitais
+        </h1>
+
+        {/* TABELA DE SOLICITAÇÕES */}
+
+        <div className="overflow-x-auto bg-card">
+
+          <table className="w-full border-collapse text-center text-sm">
+
+            <CabecalhoTabela />
+
+            <tbody>
+
+              <tr>
+                <td
+                  colSpan={6}
+                  className="px-4 py-12 text-gray-600"
+                  role="status"
+                >
+                  Consulta temporariamente indisponível.
+                </td>
+              </tr>
+
+            </tbody>
+
+          </table>
+
+        </div>
+
+        {/* PAGINAÇÃO */}
+
+        <div className="mt-12 flex items-center justify-between">
+
+          <div className="flex items-center gap-3">
+
+            {/* PÁGINA ANTERIOR */}
+
+            <Button
+              type="button"
+              variante="suave"
+              tamanho="sm"
+              disabled
+              aria-label="Página anterior"
+              className="min-w-8 !px-2 !py-1 text-base"
+            >
+              ‹
+            </Button>
+
+            {/* PÁGINA ATUAL */}
+
+            <Button
+              type="button"
+              variante="secundario"
+              tamanho="sm"
+              disabled
+              aria-label="Página 1"
+              className="min-w-8 !px-2 !py-1"
+            >
+              1
+            </Button>
+
+            {/* PRÓXIMA PÁGINA */}
+
+            <Button
+              type="button"
+              variante="suave"
+              tamanho="sm"
+              disabled
+              aria-label="Próxima página"
+              className="min-w-8 !px-2 !py-1 text-base"
+            >
+              ›
+            </Button>
+
+          </div>
+
+          {/* TOTAL DE REGISTROS INDISPONÍVEL */}
+
+          <p
+            className="text-sm font-semibold text-preto"
+            aria-label="Total de solicitações indisponível"
+          >
+            — solicitações
+          </p>
+
+        </div>
+
+        {/* BOTÃO VOLTAR PADRONIZADO DA BIA */}
+
+        <div className="mt-14 flex justify-end">
+
+          <ButtonLink
+            href="/admin/estoque/transacoes"
+            variante="voltar"
+            tamanho="md"
+            className="min-w-32"
+          >
+            Voltar
+          </ButtonLink>
+
+        </div>
+
+      </main>
+
+    </div>
+  );
+}
+
+// ======================================================
+// SELECIONAR MODO DE FUNCIONAMENTO
+//
+// Utiliza a configuração compartilhada existente,
+// sem alterações no Jenkinsfile ou nas variáveis
+// de ambiente.
+// ======================================================
+
+export default function SolicitacoesPage() {
+  if (USAR_MOCK) {
+    return <SolicitacoesMock />;
+  }
+
+  return <SolicitacoesApi />;
+}
+
+// ======================================================
+// FIM - CONSULTA DE SOLICITAÇÕES DO MS2 ESTOQUE
+// ======================================================
