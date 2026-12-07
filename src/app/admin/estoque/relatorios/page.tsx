@@ -1,4 +1,3 @@
-
 "use client";
 
 import Link from "next/link";
@@ -14,7 +13,7 @@ import {
 } from "react";
 
 // ======================================================
-// MS2 - ESTOQUE
+// HEMOVIDA - MS2 ESTOQUE
 // COMPONENTES COMPARTILHADOS
 // ======================================================
 
@@ -33,7 +32,7 @@ import {
 } from "@/components/ui/Button";
 
 // ======================================================
-// CONFIGURAÇÃO COMPARTILHADA DA API
+// CONFIGURAÇÃO DA API
 // ======================================================
 
 import {
@@ -42,7 +41,7 @@ import {
 } from "@/services/api";
 
 // ======================================================
-// SERVIÇOS DE COMUNICAÇÃO COM A API
+// SERVIÇOS DE ESTOQUE
 // ======================================================
 
 import {
@@ -76,7 +75,7 @@ import {
 } from "@/data/estoque/transacoes";
 
 // ======================================================
-// BASE COMPLEMENTAR DO MS2
+// BASE COMPLEMENTAR
 // ======================================================
 
 import {
@@ -135,10 +134,6 @@ type Indicador = {
   valor: number | string;
 };
 
-type FonteRelatorio =
-  | "complementar"
-  | "api";
-
 // ======================================================
 // CONFIGURAÇÃO DOS FILTROS
 // ======================================================
@@ -173,13 +168,13 @@ function obterSnapshotServidor() {
 }
 
 // ======================================================
-// MONITORAR ALTERAÇÕES NAS TRANSAÇÕES LOCAIS
+// MONITORAR ALTERAÇÕES NAS TRANSAÇÕES
 // ======================================================
 
 function inscreverTransacoes(
   atualizar: () => void
 ) {
-  if (!USAR_MOCK) {
+  if (!POSSUI_BASE_COMPLEMENTAR) {
     return () => {};
   }
 
@@ -197,9 +192,7 @@ function inscreverTransacoes(
 }
 
 // ======================================================
-// CONVERTER DATA DE ENTRADA
-//
-// Utiliza o fuso horário de São Paulo.
+// CONVERTER DATA DE ENTRADA DA API
 // ======================================================
 
 function obterDataEntradaApi(
@@ -256,7 +249,7 @@ function obterDataEntradaApi(
 }
 
 // ======================================================
-// FORMATAR DATA PARA APRESENTAÇÃO
+// FORMATAR DATA
 // ======================================================
 
 function formatarData(
@@ -273,9 +266,7 @@ function formatarData(
 }
 
 // ======================================================
-// VERIFICAR PERÍODO SELECIONADO
-//
-// Últimos 7, 30 ou 90 dias, incluindo o dia atual.
+// VERIFICAR PERÍODO
 // ======================================================
 
 function atendePeriodo(
@@ -307,7 +298,7 @@ function atendePeriodo(
   const diferencaDias =
     Math.floor(
       (referencia - entrada) /
-      MILISSEGUNDOS_POR_DIA
+        MILISSEGUNDOS_POR_DIA
     );
 
   return (
@@ -339,7 +330,6 @@ function agruparEntradasPorData(
 
       agrupamento.set(
         data,
-
         (agrupamento.get(data) ?? 0) + 1
       );
     }
@@ -355,7 +345,6 @@ function agruparEntradasPorData(
     .map(
       ([data, quantidade]) => ({
         tipo: formatarData(data),
-
         quantidade,
       })
     );
@@ -374,7 +363,6 @@ function GraficoRosca({
     segmentos.reduce(
       (soma, segmento) =>
         soma + segmento.quantidade,
-
       0
     );
 
@@ -400,7 +388,6 @@ function GraficoRosca({
             .reduce(
               (soma, anterior) =>
                 soma + anterior.quantidade,
-
               0
             );
 
@@ -414,9 +401,7 @@ function GraficoRosca({
 
         return {
           ...segmento,
-
           comprimento,
-
           deslocamento,
         };
       }
@@ -432,6 +417,8 @@ function GraficoRosca({
 
   return (
     <div className="flex flex-col items-center">
+
+      {/* GRÁFICO */}
 
       <svg
         viewBox="0 0 220 220"
@@ -451,7 +438,7 @@ function GraficoRosca({
           strokeWidth="38"
         />
 
-        {/* SEGMENTOS DO GRÁFICO */}
+        {/* SEGMENTOS */}
 
         {partes.map(
           (parte) =>
@@ -564,14 +551,12 @@ function GraficoBarras({
           maior,
           item.quantidade
         ),
-
       0
     );
 
   const intervalo =
     Math.max(
       1,
-
       Math.ceil(
         maiorQuantidade / 4
       )
@@ -591,7 +576,6 @@ function GraficoBarras({
   const larguraMinima =
     Math.max(
       0,
-
       dados.length * 76
     );
 
@@ -780,22 +764,6 @@ function CardIndicador({
 // ======================================================
 // MS2 - ESTOQUE
 // RELATÓRIO DE ESTOQUE
-//
-// Preserva:
-// - Autenticação;
-// - Consulta automática da API;
-// - Filtros por período;
-// - Filtros por tipo sanguíneo;
-// - Filtros por status;
-// - Indicadores;
-// - Gráfico de rosca;
-// - Gráfico de barras;
-// - Navegação entre relatórios.
-//
-// Os conjuntos de dados permanecem separados.
-//
-// Nenhum campo clínico ausente na API é preenchido
-// com informações fictícias.
 // ======================================================
 
 export default function RelatoriosEstoquePage() {
@@ -808,7 +776,7 @@ export default function RelatoriosEstoquePage() {
     useRouter();
 
   // ====================================================
-  // RECUPERAR USUÁRIO AUTENTICADO
+  // USUÁRIO AUTENTICADO
   // ====================================================
 
   const noNavegador =
@@ -841,7 +809,7 @@ export default function RelatoriosEstoquePage() {
   };
 
   // ====================================================
-  // REDIRECIONAR AUTOMATICAMENTE PARA LOGIN
+  // PROTEGER ACESSO
   // ====================================================
 
   useEffect(() => {
@@ -885,10 +853,6 @@ export default function RelatoriosEstoquePage() {
 
   // ====================================================
   // CONSULTAR AUTOMATICAMENTE O ESTOQUE
-  //
-  // GET /estoque
-  //
-  // O JWT é incluído pelo serviço api.ts.
   // ====================================================
 
   useEffect(() => {
@@ -913,7 +877,6 @@ export default function RelatoriosEstoquePage() {
 
         setEstadoApi({
           status: "sucesso",
-
           registros,
         });
 
@@ -958,7 +921,7 @@ export default function RelatoriosEstoquePage() {
           status: "erro",
 
           mensagem:
-            "Não foi possível carregar o relatório. Atualize a página para tentar novamente.",
+            "Não foi possível carregar o estoque cadastrado. Atualize a página para tentar novamente.",
         });
       }
     }
@@ -976,30 +939,43 @@ export default function RelatoriosEstoquePage() {
   ]);
 
   // ====================================================
-  // OBTER ESTOQUE MOCK LOCAL
+  // OBTER ESTOQUE LOCAL OU COMPLEMENTAR
   // ====================================================
 
   const obterSnapshotBolsas =
     useCallback(() => {
-      if (
-        !USAR_MOCK ||
-        !dataReferencia
-      ) {
+      if (!dataReferencia) {
         return "";
       }
 
-      return JSON.stringify(
-        obterEstoqueAtualizado(
-          dataReferencia
-        )
-      );
+      if (USAR_MOCK) {
+        return JSON.stringify(
+          obterEstoqueAtualizado(
+            dataReferencia
+          )
+        );
+      }
+
+      if (
+        USAR_DEMONSTRACAO &&
+        possuiSessao
+      ) {
+        return JSON.stringify(
+          obterBolsasDemonstracao(
+            dataReferencia
+          )
+        );
+      }
+
+      return "";
 
     }, [
       dataReferencia,
+      possuiSessao,
     ]);
 
   // ====================================================
-  // MONITORAR ALTERAÇÕES NO ESTOQUE LOCAL
+  // MONITORAR ALTERAÇÕES NO ESTOQUE
   // ====================================================
 
   const snapshotBolsas =
@@ -1013,13 +989,10 @@ export default function RelatoriosEstoquePage() {
   // CONVERTER SNAPSHOT
   // ====================================================
 
-  const bolsasMock =
+  const bolsasLocais =
     useMemo<Bolsa[]>(
       () => {
-        if (
-          !USAR_MOCK ||
-          !snapshotBolsas
-        ) {
+        if (!snapshotBolsas) {
           return [];
         }
 
@@ -1034,48 +1007,15 @@ export default function RelatoriosEstoquePage() {
     );
 
   // ====================================================
-  // OBTER BASE COMPLEMENTAR CENTRALIZADA
-  // ====================================================
-
-  const bolsasDemonstracao =
-    useMemo<Bolsa[]>(
-      () => {
-        if (
-          !USAR_DEMONSTRACAO ||
-          !dataReferencia ||
-          !possuiSessao
-        ) {
-          return [];
-        }
-
-        return obterBolsasDemonstracao(
-          dataReferencia
-        );
-      },
-
-      [
-        dataReferencia,
-        possuiSessao,
-      ]
-    );
-
-  // ====================================================
-  // SELECIONAR BASE LOCAL
-  // ====================================================
-
-  const bolsasLocais =
-    USAR_MOCK
-      ? bolsasMock
-      : bolsasDemonstracao;
-
-  // ====================================================
   // IDENTIFICAR SITUAÇÃO DA CONSULTA
   // ====================================================
 
   const erroApi =
     !USAR_MOCK &&
     estadoApi.status === "erro"
+
       ? estadoApi.mensagem
+
       : null;
 
   const dadosApiCarregados =
@@ -1087,32 +1027,21 @@ export default function RelatoriosEstoquePage() {
     );
 
   const dadosLocaisCarregados =
-    USAR_MOCK
-      ? Boolean(
-          dataReferencia &&
-          snapshotBolsas
-        )
-      : Boolean(
-          USAR_DEMONSTRACAO &&
-          dataReferencia &&
-          possuiSessao
-        );
+    POSSUI_BASE_COMPLEMENTAR &&
+    Boolean(
+      dataReferencia &&
+      snapshotBolsas &&
+      (
+        USAR_MOCK ||
+        possuiSessao
+      )
+    );
 
   // ====================================================
-  // SELECIONAR FONTE DO RELATÓRIO
+  // SELEÇÃO AUTOMÁTICA DA FONTE DO RELATÓRIO
   // ====================================================
-
-  const [
-    fonteRelatorio,
-    setFonteRelatorio,
-  ] = useState<FonteRelatorio>(
-    POSSUI_BASE_COMPLEMENTAR
-      ? "complementar"
-      : "api"
-  );
 
   const consultarBaseLocal =
-    fonteRelatorio === "complementar" &&
     POSSUI_BASE_COMPLEMENTAR;
 
   const dadosCarregados =
@@ -1146,7 +1075,7 @@ export default function RelatoriosEstoquePage() {
   );
 
   // ====================================================
-  // FILTROS EFETIVAMENTE APLICADOS
+  // FILTROS APLICADOS
   // ====================================================
 
   const [
@@ -1201,9 +1130,7 @@ export default function RelatoriosEstoquePage() {
     ]);
 
   // ====================================================
-  // OBTER TODOS OS REGISTROS DA API
-  //
-  // Inclui registros atuais e registros com saída.
+  // OBTER REGISTROS DA API
   // ====================================================
 
   const registrosApi =
@@ -1227,7 +1154,7 @@ export default function RelatoriosEstoquePage() {
     );
 
   // ====================================================
-  // FILTRAR REGISTROS POR PERÍODO DE ENTRADA
+  // FILTRAR REGISTROS POR PERÍODO
   // ====================================================
 
   const registrosApiPorPeriodo =
@@ -1260,8 +1187,6 @@ export default function RelatoriosEstoquePage() {
 
   // ====================================================
   // FILTRAR ESTOQUE ATUAL DA API
-  //
-  // Exclui registros com data de saída.
   // ====================================================
 
   const estoqueAtualApi =
@@ -1277,10 +1202,7 @@ export default function RelatoriosEstoquePage() {
     );
 
   // ====================================================
-  // FILTRAR ESTOQUE PELO STATUS
-  //
-  // 1 = Disponível.
-  // 0 = Indisponível.
+  // FILTRAR ESTOQUE DA API PELO STATUS
   // ====================================================
 
   const estoqueApiFiltrado =
@@ -1360,7 +1282,7 @@ export default function RelatoriosEstoquePage() {
     );
 
   // ====================================================
-  // CALCULAR REGISTROS POR PERÍODO DE ENTRADA
+  // CALCULAR REGISTROS POR PERÍODO
   // ====================================================
 
   const resumoApiPorPeriodo =
@@ -1473,7 +1395,7 @@ export default function RelatoriosEstoquePage() {
         ];
 
   // ====================================================
-  // INDICADORES PRINCIPAIS DO RELATÓRIO
+  // INDICADORES PRINCIPAIS
   // ====================================================
 
   const indicadores: Indicador[] =
@@ -1548,7 +1470,7 @@ export default function RelatoriosEstoquePage() {
         ];
 
   // ====================================================
-  // INFORMAÇÕES CLÍNICAS INDISPONÍVEIS NA API
+  // INFORMAÇÕES INDISPONÍVEIS NA API
   // ====================================================
 
   const indicadoresIndisponiveis = [
@@ -1558,7 +1480,7 @@ export default function RelatoriosEstoquePage() {
   ];
 
   // ====================================================
-  // INDICADORES POR PERÍODO DE ENTRADA
+  // INDICADORES POR PERÍODO
   // ====================================================
 
   const indicadoresPorPeriodo: Indicador[] = [
@@ -1635,21 +1557,7 @@ export default function RelatoriosEstoquePage() {
   }
 
   // ====================================================
-  // ALTERAR FONTE DO RELATÓRIO
-  // ====================================================
-
-  function alterarFonteRelatorio(
-    fonte: FonteRelatorio
-  ) {
-    setFonteRelatorio(
-      fonte
-    );
-
-    limparFiltros();
-  }
-
-  // ====================================================
-  // IDENTIFICAR FILTROS SELECIONADOS OU APLICADOS
+  // IDENTIFICAR FILTROS ATIVOS
   // ====================================================
 
   const existemFiltros =
@@ -1666,7 +1574,7 @@ export default function RelatoriosEstoquePage() {
     filtros.status !== "Todos";
 
   // ====================================================
-  // QUANTIDADE DE REGISTROS DO RELATÓRIO
+  // QUANTIDADE DE REGISTROS
   // ====================================================
 
   const quantidadeRegistros =
@@ -1675,7 +1583,7 @@ export default function RelatoriosEstoquePage() {
       : estoqueApiFiltrado.length;
 
   // ====================================================
-  // SELECIONAR DADOS DO GRÁFICO
+  // DADOS DO GRÁFICO
   // ====================================================
 
   const dadosGrafico =
@@ -1698,30 +1606,24 @@ export default function RelatoriosEstoquePage() {
   }
 
   // ====================================================
-  // INTERFACE DA PÁGINA
+  // INTERFACE
   // ====================================================
 
   return (
     <div className="flex min-h-screen bg-cinza-azulado">
 
-      {/* ==============================================
-          SIDEBAR COMPARTILHADA
-          ============================================== */}
+      {/* SIDEBAR COMPARTILHADA */}
 
       <Sidebar
         itens={MENU_ESTOQUE}
         usuario={usuarioEstoque}
       />
 
-      {/* ==============================================
-          CONTEÚDO PRINCIPAL
-          ============================================== */}
+      {/* CONTEÚDO PRINCIPAL */}
 
       <main className="min-w-0 flex-1 px-10 py-12">
 
-        {/* ============================================
-            TÍTULO
-            ============================================ */}
+        {/* TÍTULO */}
 
         <h1 className="mb-7 text-2xl font-bold text-azul-1">
 
@@ -1729,9 +1631,7 @@ export default function RelatoriosEstoquePage() {
 
         </h1>
 
-        {/* ============================================
-            ABAS DE NAVEGAÇÃO
-            ============================================ */}
+        {/* ABAS DE NAVEGAÇÃO */}
 
         <div className="mb-8 flex gap-6">
 
@@ -1756,64 +1656,14 @@ export default function RelatoriosEstoquePage() {
 
         </div>
 
-        {/* ============================================
-            SELEÇÃO DO CONJUNTO DE DADOS
-            ============================================ */}
-
-        {USAR_DEMONSTRACAO && (
-
-          <div className="mb-8 flex items-center gap-4">
-
-            <label
-              htmlFor="fonteRelatorio"
-              className="text-sm font-semibold text-azul-1"
-            >
-
-              Base do relatório
-
-            </label>
-
-            <select
-              id="fonteRelatorio"
-              value={fonteRelatorio}
-              onChange={(evento) =>
-                alterarFonteRelatorio(
-                  evento.target.value as FonteRelatorio
-                )
-              }
-              className="rounded-md border border-gray-300 bg-card px-4 py-3 text-sm text-preto"
-            >
-
-              <option value="complementar">
-
-                Dados de exemplo
-
-              </option>
-
-              <option value="api">
-
-                Estoque cadastrado
-
-              </option>
-
-            </select>
-
-          </div>
-
-        )}
-
-        {/* ============================================
-            FILTROS DO RELATÓRIO
-            ============================================ */}
+        {/* FILTROS DO RELATÓRIO */}
 
         <form
           onSubmit={gerarRelatorio}
           className="mb-10 grid grid-cols-[1fr_1fr_1fr_auto] items-end gap-6"
         >
 
-          {/* ==========================================
-              PERÍODO
-              ========================================== */}
+          {/* PERÍODO */}
 
           <div>
 
@@ -1865,9 +1715,7 @@ export default function RelatoriosEstoquePage() {
 
           </div>
 
-          {/* ==========================================
-              TIPO SANGUÍNEO
-              ========================================== */}
+          {/* TIPO SANGUÍNEO */}
 
           <div>
 
@@ -1921,9 +1769,7 @@ export default function RelatoriosEstoquePage() {
 
           </div>
 
-          {/* ==========================================
-              STATUS
-              ========================================== */}
+          {/* STATUS */}
 
           <div>
 
@@ -1997,9 +1843,7 @@ export default function RelatoriosEstoquePage() {
 
           </div>
 
-          {/* ==========================================
-              BOTÕES DO RELATÓRIO
-              ========================================== */}
+          {/* BOTÕES */}
 
           <div className="flex items-center gap-3">
 
@@ -2041,9 +1885,7 @@ export default function RelatoriosEstoquePage() {
 
         </form>
 
-        {/* ============================================
-            ERRO NA CONSULTA
-            ============================================ */}
+        {/* ERRO NA CONSULTA */}
 
         {erroApi && (
 
@@ -2058,9 +1900,7 @@ export default function RelatoriosEstoquePage() {
 
         )}
 
-        {/* ============================================
-            INDICADORES DO ESTOQUE ATUAL
-            ============================================ */}
+        {/* INDICADORES DO ESTOQUE ATUAL */}
 
         <section
           className={`mb-10 grid gap-3 ${
@@ -2085,9 +1925,7 @@ export default function RelatoriosEstoquePage() {
 
         </section>
 
-        {/* ============================================
-            INDICADORES COMPLEMENTARES INDISPONÍVEIS
-            ============================================ */}
+        {/* INDICADORES INDISPONÍVEIS */}
 
         {!consultarBaseLocal && (
 
@@ -2111,9 +1949,7 @@ export default function RelatoriosEstoquePage() {
 
         )}
 
-        {/* ============================================
-            REGISTROS POR PERÍODO DE ENTRADA
-            ============================================ */}
+        {/* REGISTROS POR PERÍODO */}
 
         {!USAR_MOCK &&
           !consultarBaseLocal && (
@@ -2166,17 +2002,13 @@ export default function RelatoriosEstoquePage() {
 
             </section>
 
-          )}
+        )}
 
-        {/* ============================================
-            GRÁFICOS DO RELATÓRIO
-            ============================================ */}
+        {/* GRÁFICOS */}
 
         <section className="grid grid-cols-[1fr_2fr] gap-4">
 
-          {/* ==========================================
-              GRÁFICO DE ROSCA
-              ========================================== */}
+          {/* GRÁFICO DE ROSCA */}
 
           <div className="rounded-lg bg-card px-5 py-7 shadow-sm">
 
@@ -2217,7 +2049,7 @@ export default function RelatoriosEstoquePage() {
                 className="flex h-[300px] items-center justify-center text-center text-sm text-gray-500"
               >
 
-                {erroApi
+                {!consultarBaseLocal && erroApi
                   ? "Dados indisponíveis."
                   : "Carregando..."}
 
@@ -2227,9 +2059,7 @@ export default function RelatoriosEstoquePage() {
 
           </div>
 
-          {/* ==========================================
-              GRÁFICO DE BARRAS
-              ========================================== */}
+          {/* GRÁFICO DE BARRAS */}
 
           <div className="min-w-0 bg-card px-7 py-7">
 
@@ -2256,7 +2086,7 @@ export default function RelatoriosEstoquePage() {
                   className="flex h-[280px] items-center justify-center text-center text-sm text-gray-500"
                 >
 
-                  {erroApi
+                  {!consultarBaseLocal && erroApi
                     ? "Dados indisponíveis."
                     : "Carregando..."}
 
@@ -2270,9 +2100,21 @@ export default function RelatoriosEstoquePage() {
 
         </section>
 
-        {/* ============================================
-            ORIENTAÇÃO SOBRE DISPONIBILIDADE
-            ============================================ */}
+        {/* IDENTIFICAÇÃO DA ORIGEM DOS DADOS */}
+
+        {consultarBaseLocal && (
+
+          <p className="mt-4 text-xs text-gray-500">
+
+            Ambiente acadêmico — dados de exemplo.
+            Os indicadores deste relatório não incluem os registros da API.
+            Não destinado ao uso clínico.
+
+          </p>
+
+        )}
+
+        {/* ORIENTAÇÃO SOBRE DISPONIBILIDADE */}
 
         {!USAR_MOCK &&
           !consultarBaseLocal && (
@@ -2284,11 +2126,9 @@ export default function RelatoriosEstoquePage() {
 
             </p>
 
-          )}
+        )}
 
-        {/* ============================================
-            BOTÃO VOLTAR
-            ============================================ */}
+        {/* BOTÃO VOLTAR */}
 
         <div className="mt-10 flex justify-end">
 
