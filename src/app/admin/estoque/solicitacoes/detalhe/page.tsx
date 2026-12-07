@@ -1,122 +1,80 @@
+
 "use client";
 
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+
+import {
+  useRouter,
+  useSearchParams,
+} from "next/navigation";
+
 import {
   Suspense,
+  useEffect,
   useState,
   useSyncExternalStore,
 } from "react";
 
+import { Plus, Trash2 } from "lucide-react";
+
 // ======================================================
-// INÍCIO - MS2 ESTOQUE
-// Integração com os componentes compartilhados da Bia
+// COMPONENTES COMPARTILHADOS DA BIA
 // ======================================================
 
 import { MENU_ESTOQUE } from "@/auth/menus";
-import { lerSessao, CARGO_POR_PERFIL } from "@/auth/sessao";
+
+import {
+  lerSessao,
+  CARGO_POR_PERFIL,
+} from "@/auth/sessao";
+
 import { Sidebar } from "@/components/layout/Sidebar";
+
 import {
   Button,
   ButtonLink,
 } from "@/components/ui/Button";
 
-// FIM - MS2 ESTOQUE
+// ======================================================
+// CONFIGURAÇÃO DA API
+// ======================================================
 
-// STATUS DA SOLICITAÇÃO
-type StatusSolicitacao =
-  | "Entregue"
-  | "Pendente"
-  | "Aprovada"
-  | "Cancelada";
-
-// DADOS DA SOLICITAÇÃO
-type Solicitacao = {
-  id: string;
-  data: string;
-  hospital: string;
-  profissional: string;
-  tipoSanguineo: string;
-  status: StatusSolicitacao;
-  bolsa: string | null;
-  entradaEstoque: string | null;
-};
-
-// HOSPITAIS SIMULADOS
-const hospitais = [
-  "Hosp Munic Souza Aguiar",
-  "Hosp Munic Miguel Couto",
-  "Hosp Munic Salgado Filho",
-  "Hosp Munic Pedro II",
-  "Hosp Munic Lourenço Jorge",
-  "Hosp Munic Rocha Faria",
-  "Hosp Est Getúlio Vargas",
-];
-
-// TIPOS SANGUÍNEOS
-const tiposSanguineos = [
-  "O+",
-  "A+",
-  "B+",
-  "O-",
-  "AB+",
-  "A-",
-  "B-",
-  "AB-",
-];
-
-// PRIMEIROS REGISTROS SIMULADOS
-// Mantidos conforme a Lista de Solicitações.
-const solicitacoesIniciais: {
-  hospital: string;
-  tipo: string;
-  status: StatusSolicitacao;
-}[] = [
-  {
-    hospital: hospitais[0],
-    tipo: "O+",
-    status: "Entregue",
-  },
-  {
-    hospital: hospitais[1],
-    tipo: "A-",
-    status: "Entregue",
-  },
-  {
-    hospital: hospitais[2],
-    tipo: "O+",
-    status: "Entregue",
-  },
-  {
-    hospital: hospitais[3],
-    tipo: "B+",
-    status: "Pendente",
-  },
-  {
-    hospital: hospitais[4],
-    tipo: "AB+",
-    status: "Entregue",
-  },
-  {
-    hospital: hospitais[5],
-    tipo: "A+",
-    status: "Pendente",
-  },
-  {
-    hospital: hospitais[6],
-    tipo: "O-",
-    status: "Entregue",
-  },
-  {
-    hospital: hospitais[0],
-    tipo: "B-",
-    status: "Cancelada",
-  },
-];
+import { USAR_MOCK } from "@/services/api";
 
 // ======================================================
-// MS2 - ESTOQUE
-// Identificação do usuário autenticado
+// BASE COMPARTILHADA DE ESTOQUE
+// ======================================================
+
+import {
+  obterDataHoje,
+  type TipoSanguineo,
+} from "@/data/estoque/bolsas";
+
+// ======================================================
+// BASE COMPARTILHADA DE SOLICITAÇÕES
+// ======================================================
+
+import {
+  HOSPITAIS_SOLICITACOES,
+  TIPOS_SANGUINEOS_SOLICITACOES,
+  inscreverSolicitacoes,
+  obterSnapshotSolicitacoes,
+  obterSnapshotSolicitacoesServidor,
+  obterBolsasParaSolicitacao,
+  obterBolsaVinculadaSolicitacao,
+  atualizarSolicitacao,
+  vincularBolsaSolicitacao,
+  removerBolsaSolicitacao,
+  aprovarSolicitacao,
+  cancelarSolicitacao,
+  type Solicitacao,
+  type StatusSolicitacao,
+  type DadosEdicaoSolicitacao,
+  type ResultadoOperacaoSolicitacao,
+} from "@/data/estoque/solicitacoes";
+
+// ======================================================
+// IDENTIFICAÇÃO DO NAVEGADOR
 // ======================================================
 
 function inscreverNavegador() {
@@ -131,79 +89,83 @@ function estaNoServidor() {
   return false;
 }
 
-// FORMATAR DATA
-function formatarData(data: string): string {
-  const [ano, mes, dia] = data.split("-");
-  return `${dia}/${mes}/${ano}`;
-}
+// ======================================================
+// RECUPERAR USUÁRIO AUTENTICADO
+// ======================================================
 
-// BUSCAR SOLICITAÇÃO SIMULADA
-function buscarSolicitacao(
-  id: string
-): Solicitacao | null {
-  if (!/^TR-\d{3}$/.test(id)) {
-    return null;
-  }
-
-  const numero = Number(
-    id.replace("TR-", "")
+function useUsuarioEstoque() {
+  const noNavegador = useSyncExternalStore(
+    inscreverNavegador,
+    estaNoNavegador,
+    estaNoServidor
   );
 
-  if (numero < 9 || numero > 50) {
-    return null;
-  }
-
-  const indice = numero - 9;
-
-  const data = new Date(
-    Date.UTC(2026, 9, numero)
-  );
-
-  let hospital: string;
-  let tipoSanguineo: string;
-  let status: StatusSolicitacao;
-
-  if (indice < solicitacoesIniciais.length) {
-    const registro = solicitacoesIniciais[indice];
-
-    hospital = registro.hospital;
-    tipoSanguineo = registro.tipo;
-    status = registro.status;
-  } else {
-    const adicional = numero - 17;
-
-    hospital =
-      hospitais[adicional % hospitais.length];
-
-    tipoSanguineo =
-      tiposSanguineos[
-        adicional % tiposSanguineos.length
-      ];
-
-    status =
-      numero % 9 === 0
-        ? "Cancelada"
-        : numero % 4 === 0
-          ? "Pendente"
-          : "Entregue";
-  }
+  const sessao = noNavegador
+    ? lerSessao()
+    : null;
 
   return {
-    id,
-    data: data.toISOString().slice(0, 10),
-    hospital,
-    profissional: "João da Silva",
-    tipoSanguineo,
-    status,
-    bolsa:
-      status === "Entregue"
-        ? `BOL-${String(numero).padStart(3, "0")}`
-        : null,
-    entradaEstoque: null,
+    noNavegador,
+
+    possuiSessao: Boolean(sessao?.token),
+
+    usuarioEstoque: {
+      nome: sessao?.nome ?? "",
+
+      cargo: sessao
+        ? CARGO_POR_PERFIL[sessao.perfil]
+        : "",
+    },
   };
 }
 
+// ======================================================
+// FORMATAÇÃO DE DATA
+// ======================================================
+
+function formatarData(
+  data: string | null | undefined
+): string {
+  if (!data) {
+    return "—";
+  }
+
+  const [ano, mes, dia] =
+    data.split("-");
+
+  if (!ano || !mes || !dia) {
+    return "—";
+  }
+
+  return `${dia}/${mes}/${ano}`;
+}
+
+// ======================================================
+// CORES DOS STATUS
+// ======================================================
+
+function corStatus(
+  status: StatusSolicitacao
+): string {
+  switch (status) {
+    case "Entregue":
+      return "bg-[#D0EEE8]";
+
+    case "Aprovada":
+      return "bg-[#CDE9D5]";
+
+    case "Pendente":
+      return "bg-[#FFF0D4]";
+
+    case "Cancelada":
+      return "bg-[#F9D4D8]";
+  }
+}
+
+// ======================================================
 // CAMPO SOMENTE PARA CONSULTA
+// ======================================================
+
 function Campo({
   titulo,
   valor,
@@ -217,15 +179,17 @@ function Campo({
         {titulo}
       </p>
 
-      <div className="min-h-10 rounded-md border border-gray-300 bg-card px-4 py-2 text-sm font-semibold text-preto">
+      <div className="min-h-10 break-words rounded-md border border-gray-300 bg-card px-4 py-2 text-sm font-semibold text-preto">
         {valor}
       </div>
     </div>
   );
 }
 
-// ESTILOS DOS CAMPOS
-// MS2 ESTOQUE: aplicadas as cores globais da Bia.
+// ======================================================
+// ESTILOS COMPARTILHADOS
+// ======================================================
+
 const classeLabel =
   "mb-3 block text-xl font-semibold text-preto";
 
@@ -234,16 +198,6 @@ const classeCampoEdicao =
   "bg-card px-4 py-2 text-sm text-preto outline-none " +
   "focus:ring-1 focus:ring-azul-2";
 
-// ======================================================
-// MS2 ESTOQUE
-// Classes de dimensionamento dos botões.
-//
-// As cores e os estados de interação são definidos pelo
-// componente compartilhado Button.tsx da Bia.
-//
-// Todos os botões do rodapé terão 44 px de altura.
-// ======================================================
-
 const classeBotaoAcao =
   "h-11 shrink-0 px-5 text-sm";
 
@@ -251,299 +205,651 @@ const classeBotaoVoltar =
   "h-11 min-w-[160px] shrink-0 px-5 text-sm";
 
 // ======================================================
-// MS2 ESTOQUE
-// Detalhes da Solicitação adaptados ao Design System.
-//
-// Preservados:
-// - Dados da solicitação
-// - Edição de campos
-// - Aprovação demonstrativa
-// - Cancelamento demonstrativo
-// - Tabela de bolsas vinculadas
-// - Ações somente quando Pendente
-// - Voltar sempre no canto inferior direito
+// TÍTULO E SETA DE RETORNO
 // ======================================================
 
-function DetalhesSolicitacao() {
+function TituloPagina() {
+  return (
+    <div className="flex items-center gap-5">
+      <Link
+        href="/admin/estoque/solicitacoes"
+        aria-label="Voltar para Solicitações"
+        className="text-4xl text-preto hover:text-azul-1"
+      >
+        ←
+      </Link>
+
+      <h1 className="text-2xl font-bold text-azul-1">
+        Detalhes da solicitação
+      </h1>
+    </div>
+  );
+}
+
+// ======================================================
+// BOTÃO VOLTAR
+// ======================================================
+
+function BotaoVoltar() {
+  return (
+    <ButtonLink
+      href="/admin/estoque/solicitacoes"
+      variante="voltar"
+      tamanho="sm"
+      className={classeBotaoVoltar}
+    >
+      Voltar
+    </ButtonLink>
+  );
+}
+
+// ======================================================
+// CABEÇALHO DA TABELA DE BOLSAS
+// ======================================================
+
+function CabecalhoBolsas() {
+  return (
+    <thead className="bg-[#D1E1F1] text-azul-1">
+      <tr>
+        <th className="px-4 py-3">
+          ID da bolsa
+        </th>
+
+        <th className="px-4 py-3">
+          Tipo sanguíneo
+        </th>
+
+        <th className="px-4 py-3">
+          Volume
+        </th>
+
+        <th className="px-4 py-3">
+          Validade
+        </th>
+
+        <th className="px-4 py-3">
+          Situação
+        </th>
+
+        <th className="px-4 py-3">
+          Ação
+        </th>
+      </tr>
+    </thead>
+  );
+}
+
+// ======================================================
+// CABEÇALHO DO HISTÓRICO DE ATENDIMENTO
+//
+// Preserva o layout dos registros entregues.
+// ======================================================
+
+function CabecalhoHistorico() {
+  return (
+    <thead className="bg-[#D1E1F1] text-azul-1">
+      <tr>
+        <th className="px-4 py-3">
+          Data
+        </th>
+
+        <th className="px-4 py-3">
+          Movimentação
+        </th>
+
+        <th className="px-4 py-3">
+          Transação
+        </th>
+
+        <th className="px-4 py-3">
+          Responsável
+        </th>
+      </tr>
+    </thead>
+  );
+}
+
+// ======================================================
+// DETALHES DA SOLICITAÇÃO - MODO MOCK
+// ======================================================
+
+function DetalhesSolicitacaoMock({
+  id,
+}: {
+  id: string;
+}) {
+  // ====================================================
+  // USUÁRIO AUTENTICADO
+  // ====================================================
+
+  const {
+    noNavegador,
+    usuarioEstoque,
+  } = useUsuarioEstoque();
 
   // ====================================================
-  // MS2 - ESTOQUE
-  // Recuperação do usuário autenticado
+  // MONITORAR SOLICITAÇÕES
   // ====================================================
 
-  const noNavegador = useSyncExternalStore(
-    inscreverNavegador,
-    estaNoNavegador,
-    estaNoServidor
+  const snapshot = useSyncExternalStore(
+    inscreverSolicitacoes,
+    obterSnapshotSolicitacoes,
+    obterSnapshotSolicitacoesServidor
   );
 
-  const sessao = noNavegador ? lerSessao() : null;
+  const solicitacoes =
+    JSON.parse(snapshot) as Solicitacao[];
 
-  const usuarioEstoque = {
-    nome: sessao?.nome ?? "",
-    cargo: sessao
-      ? CARGO_POR_PERFIL[sessao.perfil]
-      : "",
-  };
+  const solicitacao =
+    solicitacoes.find(
+      (item) =>
+        item.id === id.trim().toUpperCase()
+    ) ?? null;
 
   // ====================================================
-  // MS2 - ESTOQUE
-  // Identificação da solicitação consultada
+  // ESTADOS DA INTERFACE
   // ====================================================
-
-  const id = useSearchParams().get("id") ?? "";
-
-  const solicitacao = buscarSolicitacao(id);
-
-  // ESTADOS DA SIMULAÇÃO
-  const [statusEditado, setStatusEditado] =
-    useState<StatusSolicitacao | null>(null);
-
-  const [editando, setEditando] =
-    useState(false);
 
   const [
-    profissionalEditado,
-    setProfissionalEditado,
-  ] = useState<string | null>(null);
+    dadosEdicao,
+    setDadosEdicao,
+  ] = useState<DadosEdicaoSolicitacao | null>(
+    null
+  );
 
-  const [hospitalEditado, setHospitalEditado] =
-    useState<string | null>(null);
+  const [
+    selecionandoBolsa,
+    setSelecionandoBolsa,
+  ] = useState(false);
 
-  const [tipoEditado, setTipoEditado] =
-    useState<string | null>(null);
+  const [
+    bolsaSelecionada,
+    setBolsaSelecionada,
+  ] = useState("");
 
-  const [mensagem, setMensagem] =
-    useState("");
+  const [
+    mensagem,
+    setMensagem,
+  ] = useState("");
 
-  const [erro, setErro] =
-    useState("");
+  const [
+    erro,
+    setErro,
+  ] = useState("");
 
+  // ====================================================
+  // AGUARDAR CARREGAMENTO DO NAVEGADOR
+  // ====================================================
+
+  if (!noNavegador) {
+    return null;
+  }
+
+  // ====================================================
   // SOLICITAÇÃO NÃO ENCONTRADA
+  // ====================================================
+
   if (!solicitacao) {
     return (
       <div className="flex min-h-screen bg-cinza-azulado">
 
-        {/* MS2 ESTOQUE: SIDEBAR COMPARTILHADA DA BIA */}
         <Sidebar
           itens={MENU_ESTOQUE}
           usuario={usuarioEstoque}
         />
 
-        <main className="min-w-0 flex-1 p-12">
-          <h1 className="text-2xl font-bold text-azul-1">
-            Solicitação não encontrada
-          </h1>
+        <main className="flex min-w-0 flex-1 flex-col px-12 py-12">
 
-          <div className="mt-6">
-            <ButtonLink
-              href="/admin/estoque/solicitacoes"
-              variante="voltar"
-              tamanho="sm"
-            >
-              Voltar para Solicitações
-            </ButtonLink>
+          <div className="mb-10">
+            <TituloPagina />
           </div>
+
+          <div
+            role="alert"
+            className="rounded-md bg-[#FFF0D4] px-5 py-4 text-sm text-azul-1"
+          >
+            <p className="font-semibold">
+              Solicitação não encontrada.
+            </p>
+
+            <p className="mt-2">
+              Retorne à consulta de solicitações.
+            </p>
+          </div>
+
+          <div className="mt-auto flex justify-end pt-24">
+            <BotaoVoltar />
+          </div>
+
         </main>
       </div>
     );
   }
 
+  // ====================================================
   // DADOS ATUAIS
-  const idSolicitacao = solicitacao.id;
+  // ====================================================
+
+  const idSolicitacao =
+    solicitacao.id;
 
   const status =
-    statusEditado ?? solicitacao.status;
+    solicitacao.status;
 
-  const profissional =
-    profissionalEditado ?? solicitacao.profissional;
+  const pendente =
+    status === "Pendente";
+
+  const editando =
+    pendente &&
+    dadosEdicao !== null;
 
   const hospital =
-    hospitalEditado ?? solicitacao.hospital;
+    dadosEdicao?.hospital ??
+    solicitacao.hospital;
+
+  const profissional =
+    dadosEdicao?.profissional ??
+    solicitacao.profissional;
 
   const tipoSanguineo =
-    tipoEditado ?? solicitacao.tipoSanguineo;
+    dadosEdicao?.tipoSanguineo ??
+    solicitacao.tipoSanguineo;
 
-  // ==================================================
-  // MS2 ESTOQUE
-  // REGRA DE NEGÓCIO
+  const dataReferencia =
+    obterDataHoje();
+
+  // ====================================================
+  // BOLSA VINCULADA
+  // ====================================================
+
+  const bolsaVinculada =
+    obterBolsaVinculadaSolicitacao(
+      idSolicitacao,
+      dataReferencia
+    );
+
+  const possuiVinculo =
+    solicitacao.bolsa !== null;
+
+  // ====================================================
+  // BOLSAS ELEGÍVEIS PARA VINCULAÇÃO
   //
-  // Cancelar, Editar e Aprovar:
-  // somente quando a solicitação estiver Pendente.
-  //
-  // Voltar:
-  // sempre disponível e alinhado à direita.
-  // ==================================================
+  // São recuperadas do estoque atualizado.
+  // Não são criadas bolsas fictícias adicionais.
+  // ====================================================
 
-  const pendente = status === "Pendente";
+  const bolsasDisponiveis =
+    selecionandoBolsa &&
+    pendente &&
+    !editando &&
+    !possuiVinculo
 
-  // CORES DOS STATUS
-  const corStatus =
-    status === "Entregue"
-      ? "bg-[#D0EEE8]"
-      : status === "Aprovada"
-        ? "bg-[#CDE9D5]"
-        : status === "Pendente"
-          ? "bg-[#FFF0D4]"
-          : "bg-[#F9D4D8]";
+      ? obterBolsasParaSolicitacao(
+          idSolicitacao,
+          dataReferencia
+        )
 
-  // INICIAR EDIÇÃO
-  function iniciarEdicao() {
-    if (!pendente) {
-      return;
-    }
+      : [];
 
-    setEditando(true);
+  const podeVincular =
+    pendente &&
+    !editando &&
+    !possuiVinculo;
+
+  const podeRemover =
+    pendente &&
+    !editando &&
+    possuiVinculo;
+
+  const podeAprovar =
+    pendente &&
+    !editando &&
+    possuiVinculo &&
+    bolsaVinculada !== null &&
+    !selecionandoBolsa;
+
+  // ====================================================
+  // LIMPAR MENSAGENS
+  // ====================================================
+
+  function limparMensagens() {
     setErro("");
     setMensagem("");
   }
 
-  // SALVAR ALTERAÇÕES DEMONSTRATIVAS
-  function salvarEdicao() {
-    if (!pendente) {
+  // ====================================================
+  // TRATAR RESULTADO DAS OPERAÇÕES
+  // ====================================================
+
+  function tratarResultado(
+    resultado: ResultadoOperacaoSolicitacao,
+    textoSucesso: string
+  ): boolean {
+    limparMensagens();
+
+    if (!resultado.sucesso) {
+      setErro(resultado.erro);
+
+      return false;
+    }
+
+    setMensagem(textoSucesso);
+
+    return true;
+  }
+
+  // ====================================================
+  // INICIAR EDIÇÃO
+  // ====================================================
+
+  function iniciarEdicao() {
+    if (
+      !pendente ||
+      !solicitacao ||
+      selecionandoBolsa
+    ) {
       return;
     }
 
-    setErro("");
-    setMensagem("");
+    limparMensagens();
+
+    setDadosEdicao({
+      hospital: solicitacao.hospital,
+
+      profissional:
+        solicitacao.profissional,
+
+      tipoSanguineo:
+        solicitacao.tipoSanguineo,
+    });
+  }
+
+  // ====================================================
+  // SALVAR EDIÇÃO
+  // ====================================================
+
+  function salvarEdicao() {
+    if (
+      !pendente ||
+      !dadosEdicao
+    ) {
+      return;
+    }
+
+    const resultado =
+      atualizarSolicitacao(
+        idSolicitacao,
+        dadosEdicao
+      );
 
     if (
-      !profissional.trim() ||
-      !hospital.trim() ||
-      !tipoSanguineo
+      tratarResultado(
+        resultado,
+        "Solicitação atualizada com sucesso."
+      )
     ) {
-      setErro(
-        "Preencha todos os campos obrigatórios."
-      );
-      return;
+      setDadosEdicao(null);
     }
-
-    setEditando(false);
-
-    setMensagem(
-      "Alterações aplicadas apenas nesta tela. " +
-      "Nenhum dado foi gravado no banco de dados."
-    );
   }
 
-  // DESCARTAR ALTERAÇÕES
+  // ====================================================
+  // DESCARTAR EDIÇÃO
+  //
+  // Retorna aos últimos dados salvos.
+  // Não restaura os dados originais da simulação.
+  // ====================================================
+
   function descartarEdicao() {
-    setProfissionalEditado(null);
-    setHospitalEditado(null);
-    setTipoEditado(null);
+    setDadosEdicao(null);
 
-    setEditando(false);
-    setErro("");
-    setMensagem("");
+    limparMensagens();
   }
 
-  // CANCELAR SOLICITAÇÃO
-  function cancelarSolicitacao() {
-    if (!pendente || editando) {
+  // ====================================================
+  // ABRIR SELEÇÃO DE BOLSAS
+  // ====================================================
+
+  function abrirSelecaoBolsa() {
+    if (!podeVincular) {
+      return;
+    }
+
+    limparMensagens();
+
+    setBolsaSelecionada("");
+    setSelecionandoBolsa(true);
+  }
+
+  // ====================================================
+  // FECHAR SELEÇÃO DE BOLSAS
+  // ====================================================
+
+  function fecharSelecaoBolsa() {
+    setSelecionandoBolsa(false);
+    setBolsaSelecionada("");
+
+    limparMensagens();
+  }
+
+  // ====================================================
+  // CONFIRMAR VÍNCULO
+  //
+  // A camada de dados verifica novamente:
+  // - Tipo sanguíneo.
+  // - Validade.
+  // - Disponibilidade.
+  // - Reservas existentes.
+  // - Transações pendentes.
+  // ====================================================
+
+  function confirmarVinculo() {
+    if (!podeVincular) {
+      return;
+    }
+
+    if (!bolsaSelecionada) {
+      setErro(
+        "Selecione uma bolsa para continuar."
+      );
+
+      return;
+    }
+
+    const resultado =
+      vincularBolsaSolicitacao(
+        idSolicitacao,
+        bolsaSelecionada,
+        obterDataHoje()
+      );
+
+    if (
+      tratarResultado(
+        resultado,
+        "Bolsa vinculada com sucesso."
+      )
+    ) {
+      setSelecionandoBolsa(false);
+      setBolsaSelecionada("");
+    }
+  }
+
+  // ====================================================
+  // REMOVER VÍNCULO
+  //
+  // A remoção libera a reserva da bolsa.
+  // ====================================================
+
+  function removerVinculo() {
+    if (!podeRemover) {
       return;
     }
 
     const confirmar = window.confirm(
-      `Deseja simular o cancelamento da solicitação ${idSolicitacao}?`
+      `Deseja remover o vínculo da bolsa ${solicitacao?.bolsa ?? ""}?`
     );
 
     if (!confirmar) {
       return;
     }
 
-    setStatusEditado("Cancelada");
-    setEditando(false);
-    setErro("");
+    const resultado =
+      removerBolsaSolicitacao(
+        idSolicitacao
+      );
 
-    setMensagem(
-      "Cancelamento simulado. " +
-      "A solicitação não foi alterada no banco de dados."
+    tratarResultado(
+      resultado,
+      "Vínculo removido com sucesso."
     );
   }
 
+  // ====================================================
   // APROVAR SOLICITAÇÃO
-  function aprovarSolicitacao() {
-    if (!pendente || editando) {
+  //
+  // A aprovação exige uma bolsa vinculada.
+  // Não registra a saída física do estoque.
+  // ====================================================
+
+  function confirmarAprovacao() {
+    if (!podeAprovar) {
       return;
     }
 
     const confirmar = window.confirm(
-      `Deseja simular a aprovação da solicitação ${idSolicitacao}?`
+      `Deseja aprovar a solicitação ${idSolicitacao}?`
     );
 
     if (!confirmar) {
       return;
     }
 
-    setStatusEditado("Aprovada");
-    setEditando(false);
-    setErro("");
+    const resultado =
+      aprovarSolicitacao(
+        idSolicitacao,
+        obterDataHoje()
+      );
 
-    setMensagem(
-      "Aprovação simulada. Nenhuma bolsa foi movimentada " +
-      "e nenhum registro foi gravado no banco de dados."
-    );
+    if (
+      tratarResultado(
+        resultado,
+        "Solicitação aprovada com sucesso."
+      )
+    ) {
+      setDadosEdicao(null);
+      setSelecionandoBolsa(false);
+      setBolsaSelecionada("");
+    }
   }
+
+  // ====================================================
+  // CANCELAR SOLICITAÇÃO
+  //
+  // Libera a bolsa reservada.
+  // Preserva o registro da solicitação.
+  // ====================================================
+
+  function confirmarCancelamento() {
+    if (
+      !pendente ||
+      editando ||
+      selecionandoBolsa
+    ) {
+      return;
+    }
+
+    const confirmar = window.confirm(
+      `Deseja cancelar a solicitação ${idSolicitacao}?`
+    );
+
+    if (!confirmar) {
+      return;
+    }
+
+    const resultado =
+      cancelarSolicitacao(
+        idSolicitacao
+      );
+
+    if (
+      tratarResultado(
+        resultado,
+        "Solicitação cancelada com sucesso."
+      )
+    ) {
+      setDadosEdicao(null);
+      setSelecionandoBolsa(false);
+      setBolsaSelecionada("");
+    }
+  }
+
+  // ====================================================
+  // INTERFACE DA PÁGINA
+  // ====================================================
 
   return (
     <div className="flex min-h-screen bg-cinza-azulado">
 
-      {/* ========================================
-          MS2 ESTOQUE
-          Sidebar compartilhada criada pela Bia
-          ======================================== */}
+      {/* SIDEBAR COMPARTILHADA DA BIA */}
+
       <Sidebar
         itens={MENU_ESTOQUE}
         usuario={usuarioEstoque}
       />
 
-      {/* CONTEÚDO PRINCIPAL */}
       <main className="flex min-w-0 flex-1 flex-col px-12 py-12">
 
-        {/* TÍTULO E SETA DE RETORNO */}
-        <div className="mb-8 flex items-center gap-5">
+        {/* TÍTULO E STATUS */}
 
-          <Link
-            href="/admin/estoque/solicitacoes"
-            aria-label="Voltar para Solicitações"
-            className="text-4xl text-preto hover:text-azul-1"
-          >
-            ←
-          </Link>
+        <div className="mb-10 flex items-center justify-between gap-4">
 
-          <h1 className="text-2xl font-bold text-azul-1">
-            Detalhes da solicitação
-          </h1>
-        </div>
-
-        {/* STATUS */}
-        <div className="mb-12 flex justify-end">
+          <TituloPagina />
 
           <span
-            className={`rounded-full px-7 py-2 text-sm font-semibold text-azul-1 ${corStatus}`}
+            className={`shrink-0 rounded-full px-7 py-2 text-sm font-semibold text-azul-1 ${corStatus(status)}`}
           >
             {status}
           </span>
+
         </div>
 
+        {/* IDENTIFICAÇÃO DA SOLICITAÇÃO */}
+
+        <section className="mb-12 grid grid-cols-3 gap-x-16 px-2">
+
+          <Campo
+            titulo="ID da solicitação"
+            valor={idSolicitacao}
+          />
+
+        </section>
+
         {/* DADOS DA SOLICITAÇÃO */}
+
         <section className="grid grid-cols-3 gap-x-16 gap-y-12 px-2">
 
           {/* ID DA BOLSA */}
+
           <Campo
             titulo="ID da bolsa"
             valor={
-              solicitacao.bolsa ?? "Não vinculada"
+              solicitacao.bolsa ??
+              "Não vinculada"
             }
           />
 
           {/* DATA DA SOLICITAÇÃO */}
+
           <Campo
             titulo="Data da solicitação"
-            valor={formatarData(solicitacao.data)}
+            valor={
+              formatarData(
+                solicitacao.data
+              )
+            }
           />
 
           {/* HOSPITAL SOLICITANTE */}
+
           <div className="min-w-0">
 
             {editando ? (
@@ -559,20 +865,31 @@ function DetalhesSolicitacao() {
                   id="hospital"
                   value={hospital}
                   onChange={(evento) =>
-                    setHospitalEditado(
-                      evento.target.value
+                    setDadosEdicao(
+                      (dados) =>
+                        dados
+                          ? {
+                              ...dados,
+                              hospital:
+                                evento.target.value,
+                            }
+                          : dados
                     )
                   }
                   className={classeCampoEdicao}
                 >
-                  {hospitais.map((item) => (
-                    <option
-                      key={item}
-                      value={item}
-                    >
-                      {item}
-                    </option>
-                  ))}
+
+                  {HOSPITAIS_SOLICITACOES.map(
+                    (item) => (
+                      <option
+                        key={item}
+                        value={item}
+                      >
+                        {item}
+                      </option>
+                    )
+                  )}
+
                 </select>
               </>
             ) : (
@@ -581,9 +898,11 @@ function DetalhesSolicitacao() {
                 valor={hospital}
               />
             )}
+
           </div>
 
           {/* PROFISSIONAL SOLICITANTE */}
+
           <div className="min-w-0">
 
             {editando ? (
@@ -600,8 +919,15 @@ function DetalhesSolicitacao() {
                   type="text"
                   value={profissional}
                   onChange={(evento) =>
-                    setProfissionalEditado(
-                      evento.target.value
+                    setDadosEdicao(
+                      (dados) =>
+                        dados
+                          ? {
+                              ...dados,
+                              profissional:
+                                evento.target.value,
+                            }
+                          : dados
                     )
                   }
                   className={classeCampoEdicao}
@@ -613,9 +939,11 @@ function DetalhesSolicitacao() {
                 valor={profissional}
               />
             )}
+
           </div>
 
           {/* TIPO SANGUÍNEO */}
+
           <div className="min-w-0">
 
             {editando ? (
@@ -630,22 +958,43 @@ function DetalhesSolicitacao() {
                 <select
                   id="tipoSanguineo"
                   value={tipoSanguineo}
+                  disabled={possuiVinculo}
                   onChange={(evento) =>
-                    setTipoEditado(
-                      evento.target.value
+                    setDadosEdicao(
+                      (dados) =>
+                        dados
+                          ? {
+                              ...dados,
+
+                              tipoSanguineo:
+                                evento.target
+                                  .value as TipoSanguineo,
+                            }
+                          : dados
                     )
                   }
-                  className={classeCampoEdicao}
+                  className={`${classeCampoEdicao} disabled:cursor-not-allowed disabled:bg-gray-100`}
                 >
-                  {tiposSanguineos.map((tipo) => (
-                    <option
-                      key={tipo}
-                      value={tipo}
-                    >
-                      {tipo}
-                    </option>
-                  ))}
+
+                  {TIPOS_SANGUINEOS_SOLICITACOES.map(
+                    (tipo) => (
+                      <option
+                        key={tipo}
+                        value={tipo}
+                      >
+                        {tipo}
+                      </option>
+                    )
+                  )}
+
                 </select>
+
+                {possuiVinculo && (
+                  <p className="mt-2 text-xs text-gray-600">
+                    Remova o vínculo antes de alterar
+                    o tipo sanguíneo.
+                  </p>
+                )}
               </>
             ) : (
               <Campo
@@ -653,96 +1002,458 @@ function DetalhesSolicitacao() {
                 valor={tipoSanguineo}
               />
             )}
+
           </div>
 
           {/* ENTRADA NO ESTOQUE */}
+
           <Campo
             titulo="Entrada no estoque"
             valor={
-              solicitacao.entradaEstoque
-                ? formatarData(
-                    solicitacao.entradaEstoque
-                  )
-                : "—"
+              formatarData(
+                solicitacao.entradaEstoque
+              )
             }
           />
+
         </section>
 
-        {/* BOLSAS VINCULADAS */}
-        <section className="mt-24 px-2">
+        {/* =================================================
+            BOLSAS VINCULADAS
+            ================================================= */}
 
-          <h2 className="mb-3 text-xl font-bold text-preto">
-            Bolsas vinculadas
-          </h2>
+        <section className="mt-16 px-2">
 
-          <p className="mb-5 text-lg font-semibold text-gray-500">
-            {solicitacao.bolsa && status === "Entregue"
-              ? "Bolsa vinculada ao atendimento da solicitação."
-              : "As bolsas serão vinculadas durante o atendimento da solicitação."}
+          <div className="mb-5 flex items-center justify-between">
+
+            <h2 className="text-xl font-bold text-preto">
+              Bolsas vinculadas
+            </h2>
+
+            {/* NOVO BOTÃO VINCULAR BOLSA */}
+
+            {pendente && (
+              <Button
+                type="button"
+                variante="secundario"
+                tamanho="sm"
+                disabled={
+                  !podeVincular ||
+                  selecionandoBolsa
+                }
+                onClick={abrirSelecaoBolsa}
+                className={`${classeBotaoAcao} flex items-center gap-2`}
+              >
+                <Plus
+                  size={18}
+                  aria-hidden="true"
+                />
+
+                Vincular bolsa
+              </Button>
+            )}
+
+          </div>
+
+          {/* ORIENTAÇÕES SOBRE O VÍNCULO */}
+
+          <p className="mb-5 text-sm font-medium text-gray-600">
+
+            {status === "Cancelada"
+              ? "Solicitação cancelada."
+
+              : status === "Entregue"
+                ? "Bolsa vinculada ao atendimento da solicitação."
+
+                : possuiVinculo
+                  ? "Bolsa reservada para atendimento da solicitação."
+
+                  : "Vincule uma bolsa para aprovar a solicitação."}
+
           </p>
 
-          <div className="overflow-x-auto bg-card">
-            <table className="w-full border-collapse text-center text-sm">
+          {/* ===============================================
+              PAINEL DE SELEÇÃO DE BOLSAS
+              =============================================== */}
 
-              {/* CABEÇALHO */}
-              <thead className="bg-[#D1E1F1] text-azul-1">
-                <tr>
-                  <th className="px-4 py-3">
-                    Data
-                  </th>
+          {selecionandoBolsa &&
+            podeVincular && (
 
-                  <th className="px-4 py-3">
-                    Movimentação
-                  </th>
+            <div className="mb-8 rounded-md border border-gray-300 bg-card p-6">
 
-                  <th className="px-4 py-3">
-                    Transação
-                  </th>
+              <h3 className="mb-2 text-lg font-bold text-azul-1">
+                Selecionar bolsa do estoque
+              </h3>
 
-                  <th className="px-4 py-3">
-                    Responsável
-                  </th>
-                </tr>
-              </thead>
+              <p className="mb-5 text-sm text-gray-600">
+                Bolsas disponíveis do tipo sanguíneo{" "}
+                <strong>
+                  {solicitacao.tipoSanguineo}
+                </strong>
+              </p>
 
-              {/* HISTÓRICO */}
-              <tbody>
-                {solicitacao.bolsa &&
-                status === "Entregue" ? (
-                  <tr className="h-20 text-preto">
+              <div className="overflow-x-auto">
 
-                    <td className="px-4 font-medium">
-                      {formatarData(solicitacao.data)}
-                    </td>
+                <table className="w-full border-collapse text-center text-sm">
 
-                    <td className="px-4 font-medium">
-                      Saída para Hospital
-                    </td>
+                  <thead className="bg-[#D1E1F1] text-azul-1">
+                    <tr>
+                      <th className="px-3 py-3">
+                        Selecionar
+                      </th>
 
-                    <td className="px-4 font-medium">
-                      {solicitacao.id}
-                    </td>
+                      <th className="px-3 py-3">
+                        ID da bolsa
+                      </th>
 
-                    <td className="px-4 font-medium">
-                      Equipe HemoVida
-                    </td>
-                  </tr>
-                ) : (
-                  <tr>
-                    <td
-                      colSpan={4}
-                      className="h-28 px-4 text-center text-lg font-semibold text-gray-400"
-                    >
-                      Nenhuma bolsa vinculada
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          </div>
+                      <th className="px-3 py-3">
+                        Tipo sanguíneo
+                      </th>
+
+                      <th className="px-3 py-3">
+                        Volume
+                      </th>
+
+                      <th className="px-3 py-3">
+                        Validade
+                      </th>
+
+                      <th className="px-3 py-3">
+                        Status
+                      </th>
+                    </tr>
+                  </thead>
+
+                  <tbody>
+
+                    {bolsasDisponiveis.map(
+                      (bolsa) => (
+                        <tr
+                          key={bolsa.id}
+                          className={`h-16 border-b border-gray-200 text-preto ${
+                            bolsaSelecionada === bolsa.id
+                              ? "bg-[#E8F0F8]"
+                              : "hover:bg-gray-50"
+                          }`}
+                        >
+
+                          <td className="px-3">
+                            <input
+                              type="radio"
+                              name="bolsaSelecionada"
+                              value={bolsa.id}
+                              checked={
+                                bolsaSelecionada ===
+                                bolsa.id
+                              }
+                              onChange={() =>
+                                setBolsaSelecionada(
+                                  bolsa.id
+                                )
+                              }
+                              aria-label={`Selecionar bolsa ${bolsa.id}`}
+                              className="h-4 w-4 cursor-pointer accent-[#1B3557]"
+                            />
+                          </td>
+
+                          <td className="px-3 font-semibold text-azul-1">
+                            {bolsa.id}
+                          </td>
+
+                          <td className="px-3 font-semibold">
+                            {bolsa.tipo}
+                          </td>
+
+                          <td className="px-3">
+                            {bolsa.volume} mL
+                          </td>
+
+                          <td className="px-3">
+                            {formatarData(
+                              bolsa.validade
+                            )}
+                          </td>
+
+                          <td className="px-3">
+
+                            <span
+                              className={`inline-block rounded-full px-3 py-2 text-xs font-semibold ${
+                                bolsa.status === "A vencer"
+                                  ? "bg-[#FFF0D4] text-azul-1"
+                                  : "bg-[#D0EEE8] text-azul-1"
+                              }`}
+                            >
+                              {bolsa.status}
+                            </span>
+
+                          </td>
+
+                        </tr>
+                      )
+                    )}
+
+                    {bolsasDisponiveis.length === 0 && (
+                      <tr>
+
+                        <td
+                          colSpan={6}
+                          className="px-4 py-12 text-gray-600"
+                        >
+                          Nenhuma bolsa elegível para
+                          esta solicitação.
+                        </td>
+
+                      </tr>
+                    )}
+
+                  </tbody>
+
+                </table>
+
+              </div>
+
+              {/* BOTÕES DA SELEÇÃO */}
+
+              <div className="mt-6 flex items-center justify-between">
+
+                <p className="text-sm font-medium text-gray-600">
+                  {bolsasDisponiveis.length}
+                  {" bolsa(s) encontrada(s)."}
+                </p>
+
+                <div className="flex gap-3">
+
+                  <Button
+                    type="button"
+                    variante="voltar"
+                    tamanho="sm"
+                    onClick={fecharSelecaoBolsa}
+                    className={classeBotaoAcao}
+                  >
+                    Cancelar
+                  </Button>
+
+                  <Button
+                    type="button"
+                    variante="secundario"
+                    tamanho="sm"
+                    disabled={
+                      !bolsasDisponiveis.some(
+                        (bolsa) =>
+                          bolsa.id === bolsaSelecionada
+                      )
+                    }
+                    onClick={confirmarVinculo}
+                    className={classeBotaoAcao}
+                  >
+                    Confirmar vínculo
+                  </Button>
+
+                </div>
+
+              </div>
+
+            </div>
+          )}
+
+          {/* ===============================================
+              REGISTROS ENTREGUES
+
+              Preserva o histórico simulado original.
+              =============================================== */}
+
+          {status === "Entregue" ? (
+
+            <div className="overflow-x-auto bg-card">
+
+              <table className="w-full border-collapse text-center text-sm">
+
+                <CabecalhoHistorico />
+
+                <tbody>
+
+                  {solicitacao.bolsa ? (
+
+                    <tr className="h-20 text-preto">
+
+                      <td className="px-4 font-medium">
+                        {formatarData(
+                          solicitacao.data
+                        )}
+                      </td>
+
+                      <td className="px-4 font-medium">
+                        Saída para Hospital
+                      </td>
+
+                      <td className="px-4 font-medium">
+                        {idSolicitacao}
+                      </td>
+
+                      <td className="px-4 font-medium">
+                        Equipe HemoVida
+                      </td>
+
+                    </tr>
+
+                  ) : (
+
+                    <tr>
+
+                      <td
+                        colSpan={4}
+                        className="h-28 px-4 text-gray-500"
+                      >
+                        Nenhuma bolsa vinculada
+                      </td>
+
+                    </tr>
+
+                  )}
+
+                </tbody>
+
+              </table>
+
+            </div>
+
+          ) : (
+
+            /* =============================================
+               BOLSAS RESERVADAS
+               ============================================= */
+
+            <div className="overflow-x-auto bg-card">
+
+              <table className="w-full border-collapse text-center text-sm">
+
+                <CabecalhoBolsas />
+
+                <tbody>
+
+                  {possuiVinculo ? (
+
+                    <tr className="h-20 border-b border-gray-100 text-preto">
+
+                      {/* ID DA BOLSA */}
+
+                      <td className="px-4 font-semibold text-azul-1">
+                        {solicitacao.bolsa}
+                      </td>
+
+                      {/* TIPO SANGUÍNEO */}
+
+                      <td className="px-4 font-semibold">
+                        {bolsaVinculada?.tipo ?? "—"}
+                      </td>
+
+                      {/* VOLUME */}
+
+                      <td className="px-4">
+                        {bolsaVinculada
+                          ? `${bolsaVinculada.volume} mL`
+                          : "—"}
+                      </td>
+
+                      {/* VALIDADE */}
+
+                      <td className="px-4">
+                        {formatarData(
+                          bolsaVinculada?.validade
+                        )}
+                      </td>
+
+                      {/* SITUAÇÃO DA RESERVA */}
+
+                      <td className="px-4">
+
+                        {bolsaVinculada ? (
+
+                          <span className="inline-block rounded-full bg-[#D1E1F1] px-4 py-2 text-xs font-semibold text-azul-1">
+                            Reservada
+                          </span>
+
+                        ) : (
+
+                          <span className="text-sm font-medium text-red-700">
+                            Indisponível
+                          </span>
+
+                        )}
+
+                      </td>
+
+                      {/* REMOVER VÍNCULO */}
+
+                      <td className="px-4">
+
+                        {podeRemover ? (
+
+                          <button
+                            type="button"
+                            onClick={removerVinculo}
+                            aria-label={`Remover vínculo da bolsa ${solicitacao.bolsa}`}
+                            title="Remover vínculo"
+                            className="inline-flex rounded-md p-2 text-red-700 hover:bg-red-100"
+                          >
+                            <Trash2
+                              size={21}
+                              aria-hidden="true"
+                            />
+                          </button>
+
+                        ) : (
+
+                          <span className="text-gray-400">
+                            —
+                          </span>
+
+                        )}
+
+                      </td>
+
+                    </tr>
+
+                  ) : (
+
+                    <tr>
+
+                      <td
+                        colSpan={6}
+                        className="h-28 px-4 text-center text-lg font-semibold text-gray-400"
+                      >
+                        Nenhuma bolsa vinculada
+                      </td>
+
+                    </tr>
+
+                  )}
+
+                </tbody>
+
+              </table>
+
+            </div>
+
+          )}
+
+          {/* CONTADOR DE BOLSAS VINCULADAS */}
+
+          {status !== "Entregue" &&
+            status !== "Cancelada" && (
+
+            <p className="mt-4 text-sm font-medium text-azul-1">
+              Bolsas vinculadas:{" "}
+              {possuiVinculo ? 1 : 0}
+              {" de 1"}
+            </p>
+
+          )}
+
         </section>
 
         {/* MENSAGEM DE ERRO */}
+
         {erro && (
           <p
             role="alert"
@@ -753,6 +1464,7 @@ function DetalhesSolicitacao() {
         )}
 
         {/* MENSAGEM DE CONFIRMAÇÃO */}
+
         {mensagem && (
           <p
             role="status"
@@ -762,43 +1474,41 @@ function DetalhesSolicitacao() {
           </p>
         )}
 
-        {/* ========================================
-            MS2 ESTOQUE
-            BOTÕES COMPARTILHADOS DA BIA
+        {/* ===============================================
+            BOTÕES PADRONIZADOS DA BIA
+            =============================================== */}
 
-            Pendente:
-            Cancelar, Editar e Aprovar à esquerda.
+        <div className="mt-auto flex items-center justify-between gap-4 px-2 pt-16">
 
-            Demais status:
-            somente Voltar, à direita.
-
-            Todos com 44 px de altura.
-            ======================================== */}
-        <div className="mt-auto flex items-center justify-between gap-4 px-2 pt-24">
-
-          {/* AÇÕES À ESQUERDA */}
           <div className="flex items-center gap-4">
 
             {pendente && (
               <>
-                {/* CANCELAR SOMENTE FORA DA EDIÇÃO */}
+
+                {/* CANCELAR SOLICITAÇÃO */}
+
                 {!editando && (
+
                   <Button
                     type="button"
                     variante="cancelar"
                     tamanho="sm"
-                    onClick={cancelarSolicitacao}
+                    disabled={selecionandoBolsa}
+                    onClick={confirmarCancelamento}
                     className={classeBotaoAcao}
                   >
                     Cancelar Solicitação
                   </Button>
+
                 )}
 
                 {/* EDITAR OU SALVAR */}
+
                 <Button
                   type="button"
                   variante="secundario"
                   tamanho="sm"
+                  disabled={selecionandoBolsa}
                   onClick={
                     editando
                       ? salvarEdicao
@@ -811,8 +1521,10 @@ function DetalhesSolicitacao() {
                     : "Editar Solicitação"}
                 </Button>
 
-                {/* APROVAR OU DESCARTAR EDIÇÃO */}
+                {/* DESCARTAR OU APROVAR */}
+
                 {editando ? (
+
                   <Button
                     type="button"
                     variante="voltar"
@@ -822,42 +1534,298 @@ function DetalhesSolicitacao() {
                   >
                     Descartar alterações
                   </Button>
+
                 ) : (
+
                   <Button
                     type="button"
                     variante="secundario"
                     tamanho="sm"
-                    onClick={aprovarSolicitacao}
+                    disabled={!podeAprovar}
+                    onClick={confirmarAprovacao}
                     className={classeBotaoAcao}
                   >
                     Aprovar Solicitação
                   </Button>
+
                 )}
+
               </>
             )}
+
           </div>
 
           {/* VOLTAR SEMPRE À DIREITA */}
-          <ButtonLink
-            href="/admin/estoque/solicitacoes"
-            variante="voltar"
-            tamanho="sm"
-            className={classeBotaoVoltar}
-          >
-            Voltar
-          </ButtonLink>
+
+          <BotaoVoltar />
+
         </div>
+
       </main>
+
     </div>
   );
 }
 
-// O Suspense é necessário na exportação estática
-// quando a página utiliza useSearchParams.
+// ======================================================
+// DETALHES DA SOLICITAÇÃO - MODO REAL
+//
+// Preserva a estrutura visual.
+// Não apresenta registros simulados.
+// Não realiza operações de escrita sem integração.
+// Não apresenta informações técnicas ao usuário.
+// ======================================================
+
+function DetalhesSolicitacaoApi() {
+  const router = useRouter();
+
+  const {
+    noNavegador,
+    possuiSessao,
+    usuarioEstoque,
+  } = useUsuarioEstoque();
+
+  // ====================================================
+  // REDIRECIONAR PARA LOGIN
+  // ====================================================
+
+  useEffect(() => {
+    if (
+      noNavegador &&
+      !possuiSessao
+    ) {
+      router.replace("/admin/login");
+    }
+  }, [
+    noNavegador,
+    possuiSessao,
+    router,
+  ]);
+
+  if (
+    !noNavegador ||
+    !possuiSessao
+  ) {
+    return null;
+  }
+
+  // ====================================================
+  // INTERFACE DA PÁGINA
+  // ====================================================
+
+  return (
+    <div className="flex min-h-screen bg-cinza-azulado">
+
+      <Sidebar
+        itens={MENU_ESTOQUE}
+        usuario={usuarioEstoque}
+      />
+
+      <main className="flex min-w-0 flex-1 flex-col px-12 py-12">
+
+        {/* TÍTULO E STATUS */}
+
+        <div className="mb-10 flex items-center justify-between gap-4">
+
+          <TituloPagina />
+
+          <span
+            aria-label="Status indisponível"
+            className="min-w-28 shrink-0 rounded-full bg-gray-200 px-7 py-2 text-center text-sm font-semibold text-gray-600"
+          >
+            —
+          </span>
+
+        </div>
+
+        {/* IDENTIFICAÇÃO DA SOLICITAÇÃO */}
+
+        <section className="mb-12 grid grid-cols-3 gap-x-16 px-2">
+
+          <Campo
+            titulo="ID da solicitação"
+            valor="—"
+          />
+
+        </section>
+
+        {/* DADOS DA SOLICITAÇÃO */}
+
+        <section className="grid grid-cols-3 gap-x-16 gap-y-12 px-2">
+
+          <Campo
+            titulo="ID da bolsa"
+            valor="—"
+          />
+
+          <Campo
+            titulo="Data da solicitação"
+            valor="—"
+          />
+
+          <Campo
+            titulo="Hospital Solicitante"
+            valor="—"
+          />
+
+          <Campo
+            titulo="Profissional Solicitante"
+            valor="—"
+          />
+
+          <Campo
+            titulo="Tipo sanguíneo"
+            valor="—"
+          />
+
+          <Campo
+            titulo="Entrada no estoque"
+            valor="—"
+          />
+
+        </section>
+
+        {/* BOLSAS VINCULADAS */}
+
+        <section className="mt-16 px-2">
+
+          <div className="mb-5 flex items-center justify-between">
+
+            <h2 className="text-xl font-bold text-preto">
+              Bolsas vinculadas
+            </h2>
+
+            <Button
+              type="button"
+              variante="secundario"
+              tamanho="sm"
+              disabled
+              className={`${classeBotaoAcao} flex items-center gap-2`}
+            >
+              <Plus
+                size={18}
+                aria-hidden="true"
+              />
+
+              Vincular bolsa
+            </Button>
+
+          </div>
+
+          <div className="overflow-x-auto bg-card">
+
+            <table className="w-full border-collapse text-center text-sm">
+
+              <CabecalhoBolsas />
+
+              <tbody>
+
+                <tr>
+
+                  <td
+                    colSpan={6}
+                    role="status"
+                    className="h-28 px-4 text-center text-sm text-gray-600"
+                  >
+                    Consulta temporariamente indisponível.
+                  </td>
+
+                </tr>
+
+              </tbody>
+
+            </table>
+
+          </div>
+
+        </section>
+
+        {/* BOTÕES PADRONIZADOS DA BIA */}
+
+        <div className="mt-auto flex items-center justify-between gap-4 px-2 pt-16">
+
+          <div className="flex items-center gap-4">
+
+            <Button
+              type="button"
+              variante="cancelar"
+              tamanho="sm"
+              disabled
+              className={classeBotaoAcao}
+            >
+              Cancelar Solicitação
+            </Button>
+
+            <Button
+              type="button"
+              variante="secundario"
+              tamanho="sm"
+              disabled
+              className={classeBotaoAcao}
+            >
+              Editar Solicitação
+            </Button>
+
+            <Button
+              type="button"
+              variante="secundario"
+              tamanho="sm"
+              disabled
+              className={classeBotaoAcao}
+            >
+              Aprovar Solicitação
+            </Button>
+
+          </div>
+
+          <BotaoVoltar />
+
+        </div>
+
+      </main>
+
+    </div>
+  );
+}
+
+// ======================================================
+// PREPARAR PARÂMETROS DA URL
+// ======================================================
+
+function DetalhesSolicitacaoComParametros() {
+  const parametros = useSearchParams();
+
+  const id =
+    parametros.get("id") ?? "";
+
+  if (USAR_MOCK) {
+    return (
+      <DetalhesSolicitacaoMock
+        key={id}
+        id={id}
+      />
+    );
+  }
+
+  return (
+    <DetalhesSolicitacaoApi
+      key={id}
+    />
+  );
+}
+
+// ======================================================
+// SUSPENSE PARA EXPORTAÇÃO ESTÁTICA
+// ======================================================
+
 export default function DetalhesSolicitacaoPage() {
   return (
     <Suspense fallback={null}>
-      <DetalhesSolicitacao />
+      <DetalhesSolicitacaoComParametros />
     </Suspense>
   );
 }
+
+// ======================================================
+// FIM - DETALHES DA SOLICITAÇÃO DO MS2 ESTOQUE
+// ======================================================

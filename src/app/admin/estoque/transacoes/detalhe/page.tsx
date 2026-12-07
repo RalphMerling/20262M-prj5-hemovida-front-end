@@ -1,14 +1,22 @@
+
 "use client";
 
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+
+import {
+  useRouter,
+  useSearchParams,
+} from "next/navigation";
 
 import {
   Suspense,
   useCallback,
+  useEffect,
   useMemo,
+  useRef,
   useState,
   useSyncExternalStore,
+  type ReactNode,
 } from "react";
 
 // ======================================================
@@ -19,15 +27,46 @@ import {
 import { MENU_ESTOQUE } from "@/auth/menus";
 import { lerSessao, CARGO_POR_PERFIL } from "@/auth/sessao";
 import { Sidebar } from "@/components/layout/Sidebar";
-
-import {
-  Button,
-  ButtonLink,
-} from "@/components/ui/Button";
+import { Button, ButtonLink } from "@/components/ui/Button";
 
 // ======================================================
-// MS2 - ESTOQUE
-// Importação da base compartilhada de bolsas
+// CONFIGURAÇÃO COMPARTILHADA DA API
+// ======================================================
+
+import {
+  USAR_MOCK,
+  ErroDeApi,
+} from "@/services/api";
+
+// ======================================================
+// SERVIÇOS DE TRANSAÇÕES
+// ======================================================
+
+import {
+  buscarTransacaoPorIdApi,
+  consultarItensTransacaoApi,
+  transacaoCanceladaApi,
+  adicionarItemTransacaoApi,
+  cancelarTransacaoApi,
+  removerItemTransacaoApi,
+  STATUS_TRANSACAO,
+  STATUS_ITEM_TRANSACAO,
+} from "@/services/transacoesService";
+
+// ======================================================
+// SERVIÇOS DE ESTOQUE
+// ======================================================
+
+import {
+  consultarEstoqueApi,
+  filtrarEstoqueDisponivelApi,
+  type EstoqueApi,
+  type TransacaoApi,
+  type TransacaoItemApi,
+} from "@/services/estoqueService";
+
+// ======================================================
+// BASE COMPARTILHADA DE BOLSAS SIMULADAS
 // ======================================================
 
 import {
@@ -36,8 +75,7 @@ import {
 } from "@/data/estoque/bolsas";
 
 // ======================================================
-// MS2 - ESTOQUE
-// Importação da base compartilhada de transações
+// BASE COMPARTILHADA DE TRANSAÇÕES SIMULADAS
 // ======================================================
 
 import {
@@ -48,7 +86,54 @@ import {
   EVENTO_TRANSACOES_ALTERADAS,
   type Transacao,
   type StatusTransacao,
+  type DadosEdicaoTransacao,
 } from "@/data/estoque/transacoes";
+
+// ======================================================
+// TIPOS UTILIZADOS NA CONSULTA
+// ======================================================
+
+type StatusDetalhes =
+  | StatusTransacao
+  | "Ativa"
+  | "Inativa"
+  | "Não informado";
+
+type EstadoDetalhesApi =
+  | {
+      status: "carregando";
+    }
+  | {
+      status: "sucesso";
+      transacao: TransacaoApi;
+      itens: TransacaoItemApi[];
+    }
+  | {
+      status: "erro";
+      mensagem: string;
+    }
+  | {
+      status: "nao-encontrado";
+    };
+
+type EstadoEstoqueApi =
+  | {
+      status: "carregando";
+    }
+  | {
+      status: "sucesso";
+      registros: EstoqueApi[];
+    }
+  | {
+      status: "erro";
+      mensagem: string;
+    };
+
+type OperacaoTransacao =
+  | "adicionar"
+  | "cancelar"
+  | "remover"
+  | null;
 
 // ======================================================
 // IDENTIFICAÇÃO DO NAVEGADOR
@@ -71,12 +156,15 @@ function obterSnapshotServidor() {
 }
 
 // ======================================================
-// MONITORAR ALTERAÇÕES NAS TRANSAÇÕES
+// MONITORAR ALTERAÇÕES NAS TRANSAÇÕES SIMULADAS
 // ======================================================
 
 function inscreverTransacoes(
   atualizar: () => void
 ) {
+  if (!USAR_MOCK) {
+    return () => {};
+  }
 
   window.addEventListener(
     EVENTO_TRANSACOES_ALTERADAS,
@@ -84,28 +172,68 @@ function inscreverTransacoes(
   );
 
   return () => {
-
     window.removeEventListener(
       EVENTO_TRANSACOES_ALTERADAS,
       atualizar
     );
+  };
+}
 
+// ======================================================
+// PERMISSÕES DO USUÁRIO
+//
+// A autorização definitiva permanece no back-end.
+// ======================================================
+
+function perfilPodeAlterarTransacao(
+  perfil: string | undefined
+): boolean {
+  return (
+    perfil === "ADMIN" ||
+    perfil === "GESTOR_ESTOQUE"
+  );
+}
+
+// ======================================================
+// RECUPERAR USUÁRIO AUTENTICADO
+// ======================================================
+
+function useUsuarioEstoque() {
+  const noNavegador = useSyncExternalStore(
+    inscreverNavegador,
+    estaNoNavegador,
+    estaNoServidor
+  );
+
+  const sessao = noNavegador
+    ? lerSessao()
+    : null;
+
+  return {
+    noNavegador,
+    possuiSessao: Boolean(sessao?.token),
+    perfil: sessao?.perfil,
+
+    usuarioEstoque: {
+      nome: sessao?.nome ?? "",
+
+      cargo: sessao
+        ? CARGO_POR_PERFIL[sessao.perfil]
+        : "",
+    },
   };
 }
 
 // ======================================================
 // CORES DOS STATUS
-//
-// Padronizadas com a Lista de Transações.
 // ======================================================
 
 function corStatus(
-  status: StatusTransacao
+  status: StatusDetalhes
 ): string {
-
   switch (status) {
-
     case "Entregue":
+    case "Ativa":
       return "bg-[#D0EEE8]";
 
     case "Pendente":
@@ -113,7 +241,105 @@ function corStatus(
 
     case "Cancelada":
       return "bg-[#F9D4D8]";
+
+    case "Inativa":
+    case "Não informado":
+      return "bg-gray-200";
   }
+}
+
+// ======================================================
+// IDENTIFICAR STATUS REAL DA TRANSAÇÃO
+// ======================================================
+
+function obterStatusTransacaoApi(
+  transacao: TransacaoApi
+): StatusDetalhes {
+  if (transacaoCanceladaApi(transacao)) {
+    return "Cancelada";
+  }
+
+  if (
+    transacao.transacao_status ===
+    STATUS_TRANSACAO.ATIVA
+  ) {
+    return "Ativa";
+  }
+
+  if (
+    transacao.transacao_status ===
+    STATUS_TRANSACAO.INATIVA
+  ) {
+    return "Inativa";
+  }
+
+  return "Não informado";
+}
+
+// ======================================================
+// IDENTIFICAR STATUS DO ITEM
+// ======================================================
+
+function obterStatusItemApi(
+  item: TransacaoItemApi
+): string {
+  switch (item.transacao_item_status) {
+    case STATUS_ITEM_TRANSACAO.ATIVO:
+      return "Ativo";
+
+    case STATUS_ITEM_TRANSACAO.REMOVIDO:
+      return "Removido";
+
+    default:
+      return "—";
+  }
+}
+
+// ======================================================
+// FORMATAR DATA DE SAÍDA
+//
+// Preserva o dia original da movimentação.
+// ======================================================
+
+function formatarDataSaidaApi(
+  valor: string
+): string {
+  const correspondencia =
+    /^(\d{4})-(\d{2})-(\d{2})/.exec(valor);
+
+  if (!correspondencia) {
+    return "—";
+  }
+
+  const [, ano, mes, dia] = correspondencia;
+
+  return `${dia}/${mes}/${ano}`;
+}
+
+// ======================================================
+// VALIDAR IDENTIFICADOR NUMÉRICO
+// ======================================================
+
+function obterIdNumerico(
+  id: string
+): number | null {
+  const valor = id.trim();
+
+  if (!/^\d+$/.test(valor)) {
+    return null;
+  }
+
+  const numero = Number(valor);
+
+  if (
+    !Number.isSafeInteger(numero) ||
+    numero < 1 ||
+    numero > 2147483647
+  ) {
+    return null;
+  }
+
+  return numero;
 }
 
 // ======================================================
@@ -127,10 +353,8 @@ function Campo({
   titulo: string;
   valor: string;
 }) {
-
   return (
     <div className="min-w-0">
-
       <p className="mb-3 text-xl font-semibold text-preto">
         {titulo}
       </p>
@@ -138,42 +362,153 @@ function Campo({
       <div className="flex min-h-9 items-center break-all rounded-md border border-gray-300 bg-card px-4 py-2 text-sm font-semibold text-preto">
         {valor}
       </div>
-
     </div>
   );
 }
 
 // ======================================================
-// ESTILO DOS CAMPOS EDITÁVEIS
+// CAMPO DE STATUS
+// ======================================================
+
+function CampoStatus({
+  status,
+}: {
+  status: StatusDetalhes;
+}) {
+  return (
+    <div className="min-w-0">
+      <p className="mb-3 text-xl font-semibold text-preto">
+        Status
+      </p>
+
+      <div className="flex min-h-9 items-center">
+        <span
+          className={`inline-flex min-w-28 items-center justify-center rounded-full px-4 py-2 text-sm font-semibold text-azul-1 ${corStatus(
+            status
+          )}`}
+        >
+          {status}
+        </span>
+      </div>
+    </div>
+  );
+}
+
+// ======================================================
+// ESTILOS DOS CAMPOS
 // ======================================================
 
 const classeInput =
   "h-9 w-full rounded-md border border-azul-2 " +
   "bg-card px-4 text-sm font-semibold text-preto " +
-  "outline-none focus:ring-1 focus:ring-azul-2";
+  "outline-none focus:ring-1 focus:ring-azul-2 " +
+  "disabled:cursor-not-allowed disabled:bg-gray-100";
 
 const classeLabel =
   "mb-3 block text-xl font-semibold text-preto";
 
+const classeObservacoes =
+  "min-h-[120px] w-full resize-y rounded-md " +
+  "border border-azul-2 bg-card px-5 py-4 " +
+  "text-sm text-preto outline-none " +
+  "focus:ring-1 focus:ring-azul-2";
+
 // ======================================================
-// MS2 - ESTOQUE
-// Detalhes da transação
+// ESTRUTURA COMPARTILHADA DA TELA
 //
-// Utiliza a base compartilhada de transações.
-//
-// Apresenta:
-// - Dados da transação
-// - Identificação do doador
-// - Responsável pela movimentação
-// - Bolsas vinculadas
-// - Observações
-//
-// As alterações são armazenadas no sessionStorage.
-//
-// Dados simulados para fins acadêmicos.
+// Mantém Sidebar, título, seta de retorno
+// e botão Voltar.
 // ======================================================
 
-function DetalhesTransacao({
+function EstruturaDetalhes({
+  children,
+  ocupado = false,
+}: {
+  children: ReactNode;
+  ocupado?: boolean;
+}) {
+  const { usuarioEstoque } = useUsuarioEstoque();
+
+  return (
+    <div className="flex min-h-screen bg-cinza-azulado">
+
+      {/* SIDEBAR COMPARTILHADA DA BIA */}
+
+      <Sidebar
+        itens={MENU_ESTOQUE}
+        usuario={usuarioEstoque}
+      />
+
+      <main className="flex min-w-0 flex-1 flex-col px-12 py-12">
+
+        {/* TÍTULO E SETA DE RETORNO */}
+
+        <div className="mb-10 flex items-center gap-5">
+          {ocupado ? (
+            <span
+              aria-hidden="true"
+              className="cursor-not-allowed text-4xl text-gray-400"
+            >
+              ←
+            </span>
+          ) : (
+            <Link
+              href="/admin/estoque/transacoes"
+              aria-label="Voltar para Transações"
+              className="text-4xl text-preto hover:text-azul-1"
+            >
+              ←
+            </Link>
+          )}
+
+          <h1 className="text-2xl font-bold text-azul-1">
+            Detalhes da transação
+          </h1>
+        </div>
+
+        {/* CONTEÚDO DA PÁGINA */}
+
+        {children}
+
+        {/* BOTÃO VOLTAR */}
+
+        <div className="mt-auto flex justify-end px-2 pt-24">
+          {ocupado ? (
+            <Button
+              type="button"
+              variante="voltar"
+              tamanho="md"
+              className="min-w-32"
+              disabled
+            >
+              Voltar
+            </Button>
+          ) : (
+            <ButtonLink
+              href="/admin/estoque/transacoes"
+              variante="voltar"
+              tamanho="md"
+              className="min-w-32"
+            >
+              Voltar
+            </ButtonLink>
+          )}
+        </div>
+      </main>
+    </div>
+  );
+}
+
+// ======================================================
+// MS2 - ESTOQUE
+// DETALHES DA TRANSAÇÃO - MODO MOCK
+//
+// Qualquer transação pendente pode ser editada.
+//
+// Os campos editáveis dependem do tipo da operação.
+// ======================================================
+
+function DetalhesTransacaoMock({
   id,
   dataReferencia,
 }: {
@@ -182,43 +517,19 @@ function DetalhesTransacao({
 }) {
 
   // ====================================================
-  // RECUPERAR USUÁRIO AUTENTICADO
-  // ====================================================
-
-  const noNavegador = useSyncExternalStore(
-    inscreverNavegador,
-    estaNoNavegador,
-    estaNoServidor
-  );
-
-  const sessao = noNavegador
-    ? lerSessao()
-    : null;
-
-  const usuarioEstoque = {
-
-    nome: sessao?.nome ?? "",
-
-    cargo: sessao
-      ? CARGO_POR_PERFIL[sessao.perfil]
-      : "",
-
-  };
-
-  // ====================================================
   // OBTER TRANSAÇÕES DA BASE COMPARTILHADA
-  //
-  // Inclui as transações originais, novas entradas,
-  // novos descartes, edições e cancelamentos.
   // ====================================================
 
   const obterSnapshotTransacoes = useCallback(
-    () =>
-      JSON.stringify(
-        obterTransacoes(
-          dataReferencia
-        )
-      ),
+    () => {
+      if (!dataReferencia) {
+        return "";
+      }
+
+      return JSON.stringify(
+        obterTransacoes(dataReferencia)
+      );
+    },
     [dataReferencia]
   );
 
@@ -230,7 +541,6 @@ function DetalhesTransacao({
 
   const transacoes = useMemo<Transacao[]>(
     () => {
-
       if (!snapshotTransacoes) {
         return [];
       }
@@ -238,63 +548,59 @@ function DetalhesTransacao({
       return JSON.parse(
         snapshotTransacoes
       ) as Transacao[];
-
     },
     [snapshotTransacoes]
   );
 
   // ====================================================
-  // LOCALIZAR A TRANSAÇÃO
+  // LOCALIZAR TRANSAÇÃO
   // ====================================================
 
   const transacao = useMemo(
-    () =>
-      buscarTransacaoPorId(
-        transacoes,
-        id
-      ),
-    [
-      transacoes,
-      id,
-    ]
+    () => buscarTransacaoPorId(transacoes, id),
+    [transacoes, id]
   );
 
   // ====================================================
   // ESTADOS DA EDIÇÃO
-  //
-  // Os campos editados são temporários até que
-  // o usuário clique em Salvar.
   // ====================================================
 
   const [editando, setEditando] =
     useState(false);
 
-  const [
-    solicitanteEditado,
-    setSolicitanteEditado,
-  ] = useState("");
+  const [doadorEditado, setDoadorEditado] =
+    useState("");
 
-  const [
-    hospitalEditado,
-    setHospitalEditado,
-  ] = useState("");
+  const [solicitanteEditado, setSolicitanteEditado] =
+    useState("");
 
-  const [
-    mensagem,
-    setMensagem,
-  ] = useState("");
+  const [hospitalEditado, setHospitalEditado] =
+    useState("");
 
-  const [
-    erro,
-    setErro,
-  ] = useState("");
+  const [observacoesEditadas, setObservacoesEditadas] =
+    useState("");
+
+  const [mensagem, setMensagem] =
+    useState("");
+
+  const [erro, setErro] =
+    useState("");
 
   // ====================================================
-  // AGUARDAR CARREGAMENTO DOS DADOS
+  // CARREGAMENTO
   // ====================================================
 
   if (!snapshotTransacoes) {
-    return null;
+    return (
+      <EstruturaDetalhes>
+        <p
+          role="status"
+          className="rounded-md bg-card px-5 py-4 text-sm text-azul-1"
+        >
+          Carregando transação...
+        </p>
+      </EstruturaDetalhes>
+    );
   }
 
   // ====================================================
@@ -302,36 +608,21 @@ function DetalhesTransacao({
   // ====================================================
 
   if (!transacao) {
-
     return (
-      <div className="flex min-h-screen bg-cinza-azulado">
+      <EstruturaDetalhes>
+        <div
+          role="alert"
+          className="rounded-md bg-[#FFF0D4] px-5 py-4 text-sm text-azul-1"
+        >
+          <p className="font-semibold">
+            Transação não encontrada.
+          </p>
 
-        <Sidebar
-          itens={MENU_ESTOQUE}
-          usuario={usuarioEstoque}
-        />
-
-        <main className="flex-1 p-12">
-
-          <h1 className="text-2xl font-bold text-azul-1">
-            Transação não encontrada
-          </h1>
-
-          <div className="mt-6">
-
-            <ButtonLink
-              href="/admin/estoque/transacoes"
-              variante="voltar"
-              tamanho="sm"
-            >
-              Voltar para Transações
-            </ButtonLink>
-
-          </div>
-
-        </main>
-
-      </div>
+          <p className="mt-2">
+            Retorne à consulta de transações.
+          </p>
+        </div>
+      </EstruturaDetalhes>
     );
   }
 
@@ -339,23 +630,9 @@ function DetalhesTransacao({
   // DADOS DA TRANSAÇÃO
   // ====================================================
 
-  const idTransacao =
-    transacao.id;
+  const idTransacao = transacao.id;
 
-  const status =
-    transacao.status;
-
-  const solicitante = editando
-    ? solicitanteEditado
-    : transacao.solicitante;
-
-  const hospital = editando
-    ? hospitalEditado
-    : transacao.hospital;
-
-  // ====================================================
-  // IDENTIFICAR TIPO DE TRANSAÇÃO
-  // ====================================================
+  const status = transacao.status;
 
   const ehEntrada =
     transacao.tipo === "Entrada por doação";
@@ -367,46 +644,52 @@ function DetalhesTransacao({
     transacao.tipo === "Saída por descarte";
 
   // ====================================================
-  // REGRAS DE NEGÓCIO
+  // NOVA REGRA DE NEGÓCIO
   //
-  // Cancelamento:
-  // somente transações pendentes.
-  //
-  // Edição:
-  // somente saídas pendentes para hospitais.
+  // Qualquer operação pendente pode ser editada,
+  // independentemente do tipo de transação.
   // ====================================================
 
   const pendente =
     status === "Pendente";
 
   const podeEditar =
-    pendente && ehSaidaHospital;
+    pendente;
 
-  // ====================================================
-  // TIPO RESUMIDO CONFORME FIGMA
-  // ====================================================
-
-  const tipoResumido =
-    transacao.movimentacao;
-
-  // ====================================================
-  // OBSERVAÇÕES
-  //
-  // Recuperadas diretamente da transação.
-  // ====================================================
+  const emEdicao =
+    editando && podeEditar;
 
   const observacoes =
     transacao.observacoes?.trim() ?? "";
+
+  // ====================================================
+  // LIMPAR ESTADOS DA EDIÇÃO
+  // ====================================================
+
+  function limparEdicao() {
+    setEditando(false);
+    setDoadorEditado("");
+    setSolicitanteEditado("");
+    setHospitalEditado("");
+    setObservacoesEditadas("");
+  }
 
   // ====================================================
   // INICIAR EDIÇÃO
   // ====================================================
 
   function iniciarEdicao() {
-
-    if (!transacao || !podeEditar) {
+    if (
+      !USAR_MOCK ||
+      !transacao ||
+      !podeEditar
+    ) {
       return;
     }
+
+    setDoadorEditado(
+      transacao.doadorId ?? ""
+    );
 
     setSolicitanteEditado(
       transacao.solicitante
@@ -416,105 +699,159 @@ function DetalhesTransacao({
       transacao.hospital
     );
 
+    setObservacoesEditadas(
+      transacao.observacoes ?? ""
+    );
+
     setEditando(true);
-
     setErro("");
-
     setMensagem("");
   }
 
   // ====================================================
   // SALVAR ALTERAÇÕES
   //
-  // Atualiza a base compartilhada da sessão.
+  // Cada tipo de operação possui seus próprios
+  // campos editáveis.
   // ====================================================
 
   function salvarEdicao() {
-
-    if (!podeEditar || !editando) {
+    if (
+      !USAR_MOCK ||
+      !podeEditar ||
+      !editando
+    ) {
       return;
     }
+
+    setErro("");
+    setMensagem("");
+
+    const dados: DadosEdicaoTransacao = {
+      observacoes: observacoesEditadas.trim(),
+    };
+
+    // ==================================================
+    // ENTRADA POR DOAÇÃO
+    // ==================================================
+
+    if (ehEntrada) {
+      const doadorId =
+        doadorEditado.trim().toUpperCase();
+
+      if (!doadorId) {
+        setErro(
+          "Informe o ID do doador."
+        );
+        return;
+      }
+
+      if (!/^[A-Z0-9-]+$/.test(doadorId)) {
+        setErro(
+          "Informe um ID de doador válido."
+        );
+        return;
+      }
+
+      dados.doadorId = doadorId;
+    }
+
+    // ==================================================
+    // SAÍDA PARA HOSPITAL
+    // ==================================================
+
+    if (ehSaidaHospital) {
+      const solicitante =
+        solicitanteEditado.trim();
+
+      const hospital =
+        hospitalEditado.trim();
+
+      if (
+        !solicitante ||
+        !hospital ||
+        solicitante === "—" ||
+        hospital === "—"
+      ) {
+        setErro(
+          "Preencha os campos obrigatórios."
+        );
+        return;
+      }
+
+      dados.solicitante = solicitante;
+      dados.hospital = hospital;
+    }
+
+    // ==================================================
+    // SAÍDA POR DESCARTE
+    // ==================================================
 
     if (
-      !solicitanteEditado.trim() ||
-      !hospitalEditado.trim()
+      ehDescarte &&
+      !observacoesEditadas.trim()
     ) {
-
       setErro(
-        "Preencha os campos obrigatórios."
+        "Informe o motivo do descarte."
       );
-
       return;
     }
 
-    const atualizado =
-      atualizarTransacao(
-        idTransacao,
-        {
-          solicitante:
-            solicitanteEditado,
+    // ==================================================
+    // GRAVAR ALTERAÇÕES
+    // ==================================================
 
-          hospital:
-            hospitalEditado,
-        },
-        dataReferencia
-      );
+    const atualizado = atualizarTransacao(
+      idTransacao,
+      dados,
+      dataReferencia
+    );
 
     if (!atualizado) {
-
       setErro(
         "Não foi possível atualizar a transação."
       );
-
       return;
     }
 
-    setEditando(false);
-
-    setSolicitanteEditado("");
-
-    setHospitalEditado("");
+    limparEdicao();
 
     setErro("");
 
     setMensagem(
-      "Transação atualizada com sucesso nesta " +
-      "demonstração. As alterações foram salvas " +
-      "temporariamente na sessão do navegador."
+      "Transação atualizada com sucesso."
     );
   }
 
   // ====================================================
   // DESCARTAR ALTERAÇÕES
-  //
-  // Descarta somente a edição atual.
-  // Não remove alterações anteriormente salvas.
   // ====================================================
 
   function descartarEdicao() {
-
-    setSolicitanteEditado("");
-
-    setHospitalEditado("");
-
-    setEditando(false);
+    limparEdicao();
 
     setErro("");
-
     setMensagem("");
   }
 
   // ====================================================
   // CANCELAR TRANSAÇÃO
   //
-  // Atualiza o status na base compartilhada.
+  // Somente transações pendentes.
+  // O registro permanece no histórico.
   // ====================================================
 
   function realizarCancelamento() {
-
-    if (!pendente || editando) {
+    if (
+      !USAR_MOCK ||
+      !pendente ||
+      editando
+    ) {
       return;
     }
+
+    setErro("");
+    setMensagem("");
 
     const confirmar = window.confirm(
       `Deseja cancelar a transação ${idTransacao}?`
@@ -524,657 +861,1970 @@ function DetalhesTransacao({
       return;
     }
 
-    const cancelada =
-      cancelarTransacao(
-        idTransacao,
-        dataReferencia
-      );
+    const cancelada = cancelarTransacao(
+      idTransacao,
+      dataReferencia
+    );
 
     if (!cancelada) {
-
       setErro(
         "Não foi possível cancelar a transação."
       );
-
       return;
     }
 
-    setEditando(false);
+    limparEdicao();
 
     setErro("");
 
     setMensagem(
-      "Transação cancelada com sucesso nesta " +
-      "demonstração. A alteração foi salva " +
-      "temporariamente na sessão do navegador."
+      "Transação cancelada com sucesso."
     );
   }
 
   // ====================================================
-  // INTERFACE DA PÁGINA
+  // INTERFACE - MODO MOCK
   // ====================================================
 
   return (
-    <div className="flex min-h-screen bg-cinza-azulado">
+    <EstruturaDetalhes>
 
-      {/* ========================================
-          MS2 - ESTOQUE
-          Sidebar compartilhada da Bia
-          ======================================== */}
+      {/* ID, TIPO, DATA E STATUS */}
 
-      <Sidebar
-        itens={MENU_ESTOQUE}
-        usuario={usuarioEstoque}
-      />
+      <section className="grid grid-cols-[1.4fr_0.85fr_0.85fr_0.65fr] items-end gap-10 px-2">
 
-      {/* CONTEÚDO PRINCIPAL */}
+        <Campo
+          titulo="ID da transação"
+          valor={transacao.id}
+        />
 
-      <main className="flex min-w-0 flex-1 flex-col px-12 py-12">
+        <Campo
+          titulo="Tipo"
+          valor={transacao.movimentacao}
+        />
 
-        {/* TÍTULO E SETA DE RETORNO */}
+        <Campo
+          titulo="Data"
+          valor={formatarData(transacao.data)}
+        />
 
-        <div className="mb-24 flex items-center gap-5">
+        <CampoStatus status={status} />
 
-          <Link
-            href="/admin/estoque/transacoes"
-            aria-label="Voltar para Transações"
-            className="text-4xl text-preto hover:text-azul-1"
-          >
-            ←
-          </Link>
+      </section>
 
-          <h1 className="text-2xl font-bold text-azul-1">
-            Detalhes da transação
-          </h1>
+      {/* DADOS ESPECÍFICOS DA TRANSAÇÃO */}
 
-        </div>
+      <section className="mt-20 grid grid-cols-[1fr_1.3fr_auto] items-end gap-8 px-2">
 
-        {/* ==========================================
-            PRIMEIRA LINHA
-            ID, TIPO, DATA E STATUS
-            ========================================== */}
+        {/* ENTRADA POR DOAÇÃO */}
 
-        <section className="grid grid-cols-[1.4fr_0.85fr_0.85fr_0.65fr] items-end gap-10 px-2">
+        {ehEntrada && (
+          <>
+            {emEdicao ? (
+              <div className="min-w-0">
+                <label
+                  htmlFor="doadorId"
+                  className={classeLabel}
+                >
+                  ID do doador *
+                </label>
 
-          {/* ID DA TRANSAÇÃO */}
-
-          <Campo
-            titulo="ID da transação"
-            valor={transacao.id}
-          />
-
-          {/* TIPO */}
-
-          <Campo
-            titulo="Tipo"
-            valor={tipoResumido}
-          />
-
-          {/* DATA */}
-
-          <Campo
-            titulo="Data"
-            valor={formatarData(
-              transacao.data
-            )}
-          />
-
-          {/* STATUS */}
-
-          <div className="min-w-0">
-
-            <p className="mb-3 text-xl font-semibold text-preto">
-              Status
-            </p>
-
-            <div className="flex h-9 items-center">
-
-              <span
-                className={`inline-flex min-w-28 items-center justify-center rounded-full px-4 py-2 text-sm font-semibold text-azul-1 ${corStatus(
-                  status
-                )}`}
-              >
-                {status}
-              </span>
-
-            </div>
-
-          </div>
-
-        </section>
-
-        {/* ==========================================
-            SEGUNDA LINHA
-
-            ENTRADA:
-            - ID do doador
-            - Responsável
-
-            SAÍDA PARA HOSPITAL:
-            - Solicitante
-            - Hospital
-
-            SAÍDA POR DESCARTE:
-            - Tipo de transação
-            - Responsável
-            ========================================== */}
-
-        <section className="mt-20 grid grid-cols-[1fr_1.3fr_auto] items-end gap-8 px-2">
-
-          {/* ========================================
-              ENTRADA POR DOAÇÃO
-              ======================================== */}
-
-          {ehEntrada && (
-
-            <>
-
+                <input
+                  id="doadorId"
+                  type="text"
+                  value={doadorEditado}
+                  onChange={(evento) => {
+                    setDoadorEditado(
+                      evento.target.value.toUpperCase()
+                    );
+                    setErro("");
+                  }}
+                  className={classeInput}
+                />
+              </div>
+            ) : (
               <Campo
                 titulo="ID do doador"
-                valor={
-                  transacao.doadorId || "—"
-                }
+                valor={transacao.doadorId || "—"}
               />
-
-              <Campo
-                titulo="Responsável"
-                valor={
-                  transacao.responsavel || "—"
-                }
-              />
-
-            </>
-
-          )}
-
-          {/* ========================================
-              SAÍDA POR DESCARTE
-              ======================================== */}
-
-          {ehDescarte && (
-
-            <>
-
-              <Campo
-                titulo="Tipo de transação"
-                valor={transacao.tipo}
-              />
-
-              <Campo
-                titulo="Responsável"
-                valor={
-                  transacao.responsavel || "—"
-                }
-              />
-
-            </>
-
-          )}
-
-          {/* ========================================
-              SAÍDA PARA HOSPITAL
-              ======================================== */}
-
-          {ehSaidaHospital && (
-
-            <>
-
-              {/* DADOS DO SOLICITANTE */}
-
-              <div className="min-w-0">
-
-                {editando && podeEditar ? (
-
-                  <>
-
-                    <label
-                      htmlFor="solicitante"
-                      className={classeLabel}
-                    >
-                      Dados do solicitante
-                    </label>
-
-                    <input
-                      id="solicitante"
-                      type="text"
-                      value={solicitante}
-                      onChange={(evento) =>
-                        setSolicitanteEditado(
-                          evento.target.value
-                        )
-                      }
-                      className={classeInput}
-                    />
-
-                  </>
-
-                ) : (
-
-                  <Campo
-                    titulo="Dados do solicitante"
-                    valor={solicitante}
-                  />
-
-                )}
-
-              </div>
-
-              {/* HOSPITAL / UNIDADE */}
-
-              <div className="min-w-0">
-
-                {editando && podeEditar ? (
-
-                  <>
-
-                    <label
-                      htmlFor="hospital"
-                      className={classeLabel}
-                    >
-                      Hospital / Unidade
-                    </label>
-
-                    <input
-                      id="hospital"
-                      type="text"
-                      value={hospital}
-                      onChange={(evento) =>
-                        setHospitalEditado(
-                          evento.target.value
-                        )
-                      }
-                      className={classeInput}
-                    />
-
-                  </>
-
-                ) : (
-
-                  <Campo
-                    titulo="Hospital / Unidade"
-                    valor={hospital}
-                  />
-
-                )}
-
-              </div>
-
-            </>
-
-          )}
-
-          {/* ========================================
-              MS2 - ESTOQUE
-              Botões compartilhados da Bia
-              ======================================== */}
-
-          <div className="flex h-9 items-center gap-3">
-
-            {pendente && (
-
-              <>
-
-                {editando && podeEditar ? (
-
-                  <>
-
-                    {/* SALVAR ALTERAÇÕES */}
-
-                    <Button
-                      type="button"
-                      variante="secundario"
-                      tamanho="sm"
-                      onClick={salvarEdicao}
-                      className="h-9 px-4 text-sm"
-                    >
-                      Salvar
-                    </Button>
-
-                    {/* DESCARTAR ALTERAÇÕES */}
-
-                    <Button
-                      type="button"
-                      variante="voltar"
-                      tamanho="sm"
-                      onClick={descartarEdicao}
-                      className="h-9 px-4 text-sm"
-                    >
-                      Descartar
-                    </Button>
-
-                  </>
-
-                ) : (
-
-                  <>
-
-                    {/* EDITAR TRANSAÇÃO */}
-
-                    {podeEditar && (
-
-                      <Button
-                        type="button"
-                        variante="secundario"
-                        tamanho="sm"
-                        onClick={iniciarEdicao}
-                        className="h-9 px-4 text-sm"
-                      >
-                        Editar
-                      </Button>
-
-                    )}
-
-                    {/* CANCELAR TRANSAÇÃO */}
-
-                    <Button
-                      type="button"
-                      variante="cancelar"
-                      tamanho="sm"
-                      onClick={realizarCancelamento}
-                      className="h-9 px-4 text-sm"
-                    >
-                      Cancelar
-                    </Button>
-
-                  </>
-
-                )}
-
-              </>
-
             )}
 
-          </div>
+            <Campo
+              titulo="Responsável"
+              valor={transacao.responsavel || "—"}
+            />
+          </>
+        )}
 
-        </section>
+        {/* SAÍDA POR DESCARTE */}
 
-        {/* ==========================================
-            MS2 - ESTOQUE
-            Dados complementares
-            ========================================== */}
-
-        {!ehDescarte && (
-
-          <section className="mt-10 grid grid-cols-2 gap-8 px-2">
-
+        {ehDescarte && (
+          <>
             <Campo
               titulo="Tipo de transação"
               valor={transacao.tipo}
             />
 
-            {ehSaidaHospital && (
-
-              <Campo
-                titulo="Responsável"
-                valor={
-                  transacao.responsavel || "—"
-                }
-              />
-
-            )}
-
-          </section>
-
+            <Campo
+              titulo="Responsável"
+              valor={transacao.responsavel || "—"}
+            />
+          </>
         )}
 
-        {/* ==========================================
-            MS2 - ESTOQUE
-            Bolsas vinculadas à transação
+        {/* SAÍDA PARA HOSPITAL */}
 
-            Os IDs são links para a consulta
-            detalhada das bolsas.
+        {ehSaidaHospital && (
+          <>
+            {/* SOLICITANTE */}
 
-            Permite consultar inclusive bolsas
-            descartadas ou entregues a hospitais.
-            ========================================== */}
+            <div className="min-w-0">
+              {emEdicao ? (
+                <>
+                  <label
+                    htmlFor="solicitante"
+                    className={classeLabel}
+                  >
+                    Dados do solicitante *
+                  </label>
 
-        <section className="mt-24 px-2">
+                  <input
+                    id="solicitante"
+                    type="text"
+                    value={solicitanteEditado}
+                    onChange={(evento) => {
+                      setSolicitanteEditado(
+                        evento.target.value
+                      );
+                      setErro("");
+                    }}
+                    className={classeInput}
+                  />
+                </>
+              ) : (
+                <Campo
+                  titulo="Dados do solicitante"
+                  valor={transacao.solicitante}
+                />
+              )}
+            </div>
 
-          <h2 className="mb-6 text-xl font-bold text-preto">
-            Bolsas Utilizadas
-          </h2>
+            {/* HOSPITAL */}
 
-          <div className="overflow-x-auto bg-card">
+            <div className="min-w-0">
+              {emEdicao ? (
+                <>
+                  <label
+                    htmlFor="hospital"
+                    className={classeLabel}
+                  >
+                    Hospital / Unidade *
+                  </label>
 
-            <table className="w-full border-collapse text-center text-sm">
+                  <input
+                    id="hospital"
+                    type="text"
+                    value={hospitalEditado}
+                    onChange={(evento) => {
+                      setHospitalEditado(
+                        evento.target.value
+                      );
+                      setErro("");
+                    }}
+                    className={classeInput}
+                  />
+                </>
+              ) : (
+                <Campo
+                  titulo="Hospital / Unidade"
+                  valor={transacao.hospital}
+                />
+              )}
+            </div>
+          </>
+        )}
 
-              {/* CABEÇALHO */}
+        {/* BOTÕES COMPARTILHADOS DA BIA */}
 
-              <thead className="bg-[#D1E1F1] text-azul-1">
+        <div className="flex h-9 items-center gap-3">
 
-                <tr>
+          {pendente && (
+            <>
+              {emEdicao ? (
+                <>
+                  <Button
+                    type="button"
+                    variante="secundario"
+                    tamanho="sm"
+                    onClick={salvarEdicao}
+                    className="h-9 px-4 text-sm"
+                  >
+                    Salvar
+                  </Button>
 
-                  <th className="px-4 py-3">
-                    ID da Bolsa (s)
-                  </th>
+                  <Button
+                    type="button"
+                    variante="voltar"
+                    tamanho="sm"
+                    onClick={descartarEdicao}
+                    className="h-9 px-4 text-sm"
+                  >
+                    Descartar
+                  </Button>
+                </>
+              ) : (
+                <>
+                  <Button
+                    type="button"
+                    variante="secundario"
+                    tamanho="sm"
+                    onClick={iniciarEdicao}
+                    className="h-9 px-4 text-sm"
+                  >
+                    Editar
+                  </Button>
 
-                  <th className="px-4 py-3">
-                    Tipo Sanguíneo
-                  </th>
-
-                  <th className="px-4 py-3">
-                    Volume (mL)
-                  </th>
-
-                  <th className="px-4 py-3">
-                    Data da Coleta
-                  </th>
-
-                  <th className="px-4 py-3">
-                    Validade
-                  </th>
-
-                </tr>
-
-              </thead>
-
-              {/* REGISTROS */}
-
-              <tbody>
-
-                {transacao.bolsas.map(
-                  (bolsa) => (
-
-                    <tr
-                      key={bolsa.id}
-                      className="h-[86px] border-b border-gray-100 text-preto"
-                    >
-
-                      {/* =================================
-                          ID DA BOLSA
-
-                          Link para a consulta detalhada.
-                          ================================= */}
-
-                      <td className="px-4 font-semibold">
-
-                        <Link
-                          href={`/admin/estoque/consulta/detalhe?id=${encodeURIComponent(
-                            bolsa.id
-                          )}`}
-                          aria-label={`Consultar detalhes da bolsa ${bolsa.id}`}
-                          title={`Consultar bolsa ${bolsa.id}`}
-                          className="font-semibold text-azul-1 hover:underline"
-                        >
-                          {bolsa.id}
-                        </Link>
-
-                      </td>
-
-                      {/* TIPO SANGUÍNEO */}
-
-                      <td className="px-4 font-semibold">
-                        {bolsa.tipoSanguineo}
-                      </td>
-
-                      {/* VOLUME */}
-
-                      <td className="px-4 font-semibold">
-                        {bolsa.volume}
-                      </td>
-
-                      {/* DATA DA COLETA */}
-
-                      <td className="px-4 font-semibold">
-
-                        {formatarData(
-                          bolsa.coleta
-                        )}
-
-                      </td>
-
-                      {/* VALIDADE */}
-
-                      <td className="px-4 font-semibold">
-
-                        {formatarData(
-                          bolsa.validade
-                        )}
-
-                      </td>
-
-                    </tr>
-
-                  )
-                )}
-
-                {/* NENHUMA BOLSA VINCULADA */}
-
-                {transacao.bolsas.length === 0 && (
-
-                  <tr>
-
-                    <td
-                      colSpan={5}
-                      className="px-4 py-12 text-gray-600"
-                    >
-                      Nenhuma bolsa vinculada à transação.
-                    </td>
-
-                  </tr>
-
-                )}
-
-              </tbody>
-
-            </table>
-
-          </div>
-
-          {/* INFORMAÇÃO SOBRE CONSULTA DAS BOLSAS */}
-
-          {transacao.bolsas.length > 0 && (
-
-            <p className="mt-3 text-sm text-gray-600">
-              Clique no ID de uma bolsa para consultar
-              seus detalhes e histórico de movimentações.
-            </p>
-
+                  <Button
+                    type="button"
+                    variante="cancelar"
+                    tamanho="sm"
+                    onClick={realizarCancelamento}
+                    className="h-9 px-4 text-sm"
+                  >
+                    Cancelar
+                  </Button>
+                </>
+              )}
+            </>
           )}
-
-        </section>
-
-        {/* ==========================================
-            MS2 - ESTOQUE
-            Observações da transação
-
-            Exibe as informações registradas
-            no momento da criação da transação.
-
-            Para descartes, apresenta o motivo
-            informado pelo responsável.
-            ========================================== */}
-
-        <section className="mt-14 px-2">
-
-          <h2 className="mb-4 text-xl font-bold text-preto">
-
-            {ehDescarte
-              ? "Motivo do descarte / Observações"
-              : "Observações"}
-
-          </h2>
-
-          <div className="min-h-[120px] whitespace-pre-wrap break-words rounded-md border border-gray-300 bg-card px-5 py-4 text-sm text-preto">
-
-            {observacoes || (
-
-              <span className="text-gray-500">
-                Nenhuma observação registrada.
-              </span>
-
-            )}
-
-          </div>
-
-        </section>
-
-        {/* ==========================================
-            MENSAGEM DE ERRO
-            ========================================== */}
-
-        {erro && (
-
-          <p
-            role="alert"
-            className="mx-2 mt-6 rounded-md bg-[#F9D4D8] px-4 py-3 font-medium text-red-800"
-          >
-            {erro}
-          </p>
-
-        )}
-
-        {/* ==========================================
-            MENSAGEM DE CONFIRMAÇÃO
-            ========================================== */}
-
-        {mensagem && (
-
-          <p
-            role="status"
-            className="mx-2 mt-6 rounded-md bg-card px-4 py-3 font-medium text-azul-1"
-          >
-            {mensagem}
-          </p>
-
-        )}
-
-        {/* ========================================
-            MS2 - ESTOQUE
-            Botão Voltar padronizado da Bia
-            ======================================== */}
-
-        <div className="mt-auto flex justify-end px-2 pt-24">
-
-          <ButtonLink
-            href="/admin/estoque/transacoes"
-            variante="voltar"
-            tamanho="md"
-            className="min-w-32"
-          >
-            Voltar
-          </ButtonLink>
 
         </div>
 
-      </main>
+      </section>
 
-    </div>
+      {/* DADOS COMPLEMENTARES */}
+
+      {!ehDescarte && (
+        <section className="mt-10 grid grid-cols-2 gap-8 px-2">
+          <Campo
+            titulo="Tipo de transação"
+            valor={transacao.tipo}
+          />
+
+          {ehSaidaHospital && (
+            <Campo
+              titulo="Responsável"
+              valor={transacao.responsavel || "—"}
+            />
+          )}
+        </section>
+      )}
+
+      {/* BOLSAS VINCULADAS */}
+
+      <section className="mt-24 px-2">
+
+        <h2 className="mb-6 text-xl font-bold text-preto">
+          Bolsas Utilizadas
+        </h2>
+
+        <div className="overflow-x-auto bg-card">
+
+          <table className="w-full border-collapse text-center text-sm">
+
+            <thead className="bg-[#D1E1F1] text-azul-1">
+              <tr>
+                <th className="px-4 py-3">
+                  ID da Bolsa (s)
+                </th>
+
+                <th className="px-4 py-3">
+                  Tipo Sanguíneo
+                </th>
+
+                <th className="px-4 py-3">
+                  Volume (mL)
+                </th>
+
+                <th className="px-4 py-3">
+                  Data da Coleta
+                </th>
+
+                <th className="px-4 py-3">
+                  Validade
+                </th>
+              </tr>
+            </thead>
+
+            <tbody>
+
+              {transacao.bolsas.map((bolsa) => (
+                <tr
+                  key={bolsa.id}
+                  className="h-[86px] border-b border-gray-100 text-preto"
+                >
+
+                  <td className="px-4 font-semibold">
+                    <Link
+                      href={`/admin/estoque/consulta/detalhe?id=${encodeURIComponent(
+                        bolsa.id
+                      )}`}
+                      aria-label={`Consultar detalhes da bolsa ${bolsa.id}`}
+                      title={`Consultar bolsa ${bolsa.id}`}
+                      className="font-semibold text-azul-1 hover:underline"
+                    >
+                      {bolsa.id}
+                    </Link>
+                  </td>
+
+                  <td className="px-4 font-semibold">
+                    {bolsa.tipoSanguineo}
+                  </td>
+
+                  <td className="px-4 font-semibold">
+                    {bolsa.volume}
+                  </td>
+
+                  <td className="px-4 font-semibold">
+                    {formatarData(bolsa.coleta)}
+                  </td>
+
+                  <td className="px-4 font-semibold">
+                    {formatarData(bolsa.validade)}
+                  </td>
+
+                </tr>
+              ))}
+
+              {transacao.bolsas.length === 0 && (
+                <tr>
+                  <td
+                    colSpan={5}
+                    className="px-4 py-12 text-gray-600"
+                  >
+                    Nenhuma bolsa vinculada à transação.
+                  </td>
+                </tr>
+              )}
+
+            </tbody>
+
+          </table>
+
+        </div>
+
+        {transacao.bolsas.length > 0 && (
+          <p className="mt-3 text-sm text-gray-600">
+            Clique no ID de uma bolsa para consultar
+            seus detalhes e histórico de movimentações.
+          </p>
+        )}
+
+      </section>
+
+      {/* OBSERVAÇÕES E MOTIVO DO DESCARTE */}
+
+      <section className="mt-14 px-2">
+
+        <h2 className="mb-4 text-xl font-bold text-preto">
+          {ehDescarte
+            ? "Motivo do descarte / Observações"
+            : "Observações"}
+
+          {emEdicao && ehDescarte
+            ? " *"
+            : ""}
+        </h2>
+
+        {emEdicao ? (
+          <textarea
+            id="observacoesEditadas"
+            aria-label={
+              ehDescarte
+                ? "Motivo do descarte"
+                : "Observações"
+            }
+            rows={5}
+            value={observacoesEditadas}
+            onChange={(evento) => {
+              setObservacoesEditadas(
+                evento.target.value
+              );
+              setErro("");
+            }}
+            placeholder={
+              ehDescarte
+                ? "Informe o motivo do descarte..."
+                : "Informe as observações da transação..."
+            }
+            className={classeObservacoes}
+          />
+        ) : (
+          <div className="min-h-[120px] whitespace-pre-wrap break-words rounded-md border border-gray-300 bg-card px-5 py-4 text-sm text-preto">
+
+            {observacoes || (
+              <span className="text-gray-500">
+                Nenhuma observação registrada.
+              </span>
+            )}
+
+          </div>
+        )}
+
+      </section>
+
+      {/* MENSAGEM DE ERRO */}
+
+      {erro && (
+        <p
+          role="alert"
+          className="mx-2 mt-6 rounded-md bg-[#F9D4D8] px-4 py-3 font-medium text-red-800"
+        >
+          {erro}
+        </p>
+      )}
+
+      {/* CONFIRMAÇÃO DA OPERAÇÃO */}
+
+      {mensagem && (
+        <p
+          role="status"
+          className="mx-2 mt-6 rounded-md bg-card px-4 py-3 font-medium text-azul-1"
+        >
+          {mensagem}
+        </p>
+      )}
+
+    </EstruturaDetalhes>
   );
 }
 
 // ======================================================
 // MS2 - ESTOQUE
-// Preparar os parâmetros recebidos pela URL
+// DETALHES DA TRANSAÇÃO - MODO REAL
 //
-// A chave reinicializa os estados da edição quando
+// GET    /transacoes/:id
+// GET    /transacoes/:id/itens
+// GET    /estoque
+// POST   /transacoes/:id/itens
+// PUT    /transacoes/:id/cancelar
+// DELETE /transacoes/:id/itens/:itemId
+//
+// Toda a integração acontece de forma transparente.
+// ======================================================
+
+function DetalhesTransacaoApi({
+  id,
+}: {
+  id: string;
+}) {
+
+  const router = useRouter();
+
+  // ====================================================
+  // RECUPERAR USUÁRIO AUTENTICADO
+  // ====================================================
+
+  const {
+    noNavegador,
+    possuiSessao,
+    perfil,
+  } = useUsuarioEstoque();
+
+  const possuiPermissao =
+    perfilPodeAlterarTransacao(perfil);
+
+  const idTransacao =
+    obterIdNumerico(id);
+
+  // ====================================================
+  // REDIRECIONAMENTO AUTOMÁTICO PARA LOGIN
+  //
+  // Preserva o basePath /hemovida em produção.
+  // ====================================================
+
+  useEffect(() => {
+    if (
+      noNavegador &&
+      !possuiSessao
+    ) {
+      router.replace("/admin/login");
+    }
+  }, [
+    noNavegador,
+    possuiSessao,
+    router,
+  ]);
+
+  // ====================================================
+  // ESTADOS DAS CONSULTAS
+  // ====================================================
+
+  const [estadoApi, setEstadoApi] =
+    useState<EstadoDetalhesApi>({
+      status: "carregando",
+    });
+
+  const [estadoEstoque, setEstadoEstoque] =
+    useState<EstadoEstoqueApi>({
+      status: "carregando",
+    });
+
+  const [versaoConsulta, setVersaoConsulta] =
+    useState(0);
+
+  // ====================================================
+  // ESTADOS DO FORMULÁRIO DE INCLUSÃO
+  // ====================================================
+
+  const [estoqueSelecionado, setEstoqueSelecionado] =
+    useState("");
+
+  const [destino, setDestino] =
+    useState("Descarte");
+
+  // ====================================================
+  // CONTROLE DAS OPERAÇÕES DE ESCRITA
+  // ====================================================
+
+  const [operacao, setOperacao] =
+    useState<OperacaoTransacao>(null);
+
+  const [itemEmRemocao, setItemEmRemocao] =
+    useState<number | null>(null);
+
+  const [erroOperacao, setErroOperacao] =
+    useState("");
+
+  const [mensagemOperacao, setMensagemOperacao] =
+    useState("");
+
+  const [
+    revisarAntesDeRepetir,
+    setRevisarAntesDeRepetir,
+  ] = useState(false);
+
+  const travaOperacao =
+    useRef(false);
+
+  const ocupado =
+    operacao !== null;
+
+  // ====================================================
+  // CONSULTAR TRANSAÇÃO E ITENS
+  //
+  // GET /transacoes/:id
+  // GET /transacoes/:id/itens
+  // ====================================================
+
+  useEffect(() => {
+    if (
+      USAR_MOCK ||
+      !noNavegador ||
+      !possuiSessao ||
+      idTransacao === null
+    ) {
+      return;
+    }
+
+    let consultaAtiva = true;
+
+    const idConsulta = idTransacao;
+
+    async function carregarTransacaoApi() {
+      try {
+
+        const transacao =
+          await buscarTransacaoPorIdApi(
+            idConsulta
+          );
+
+        if (!consultaAtiva) {
+          return;
+        }
+
+        if (
+          transacao.transacao_id !== idConsulta
+        ) {
+          throw new ErroDeApi(
+            502,
+            "Registro diferente do solicitado."
+          );
+        }
+
+        const itens =
+          await consultarItensTransacaoApi(
+            idConsulta
+          );
+
+        if (!consultaAtiva) {
+          return;
+        }
+
+        const itensValidos = itens.every(
+          (item) =>
+            item.transacao_id === idConsulta
+        );
+
+        if (!itensValidos) {
+          throw new ErroDeApi(
+            502,
+            "Itens vinculados a outra transação."
+          );
+        }
+
+        setEstadoApi({
+          status: "sucesso",
+          transacao,
+          itens,
+        });
+
+      } catch (erro) {
+
+        if (!consultaAtiva) {
+          return;
+        }
+
+        // SESSÃO EXPIRADA
+
+        if (
+          erro instanceof ErroDeApi &&
+          erro.status === 401
+        ) {
+          router.replace("/admin/login");
+          return;
+        }
+
+        // REGISTRO NÃO ENCONTRADO
+
+        if (
+          erro instanceof ErroDeApi &&
+          erro.status === 404
+        ) {
+          setEstadoApi({
+            status: "nao-encontrado",
+          });
+          return;
+        }
+
+        // ACESSO NÃO PERMITIDO
+
+        if (
+          erro instanceof ErroDeApi &&
+          erro.status === 403
+        ) {
+          setEstadoApi({
+            status: "erro",
+            mensagem:
+              "Você não possui permissão para consultar esta transação.",
+          });
+          return;
+        }
+
+        // FALHA NA CONSULTA
+
+        setEstadoApi({
+          status: "erro",
+          mensagem:
+            "Não foi possível carregar a transação. Atualize a página para tentar novamente.",
+        });
+      }
+    }
+
+    void carregarTransacaoApi();
+
+    return () => {
+      consultaAtiva = false;
+    };
+
+  }, [
+    noNavegador,
+    possuiSessao,
+    idTransacao,
+    versaoConsulta,
+    router,
+  ]);
+
+  // ====================================================
+  // CONSULTAR ESTOQUE
+  //
+  // GET /estoque
+  //
+  // Uma falha nesta consulta não impede
+  // a apresentação dos detalhes da transação.
+  // ====================================================
+
+  useEffect(() => {
+    if (
+      USAR_MOCK ||
+      !noNavegador ||
+      !possuiSessao ||
+      !possuiPermissao ||
+      idTransacao === null
+    ) {
+      return;
+    }
+
+    let consultaAtiva = true;
+
+    async function carregarEstoqueApi() {
+      try {
+
+        const registros =
+          await consultarEstoqueApi();
+
+        if (!consultaAtiva) {
+          return;
+        }
+
+        setEstadoEstoque({
+          status: "sucesso",
+          registros,
+        });
+
+      } catch (erro) {
+
+        if (!consultaAtiva) {
+          return;
+        }
+
+        if (
+          erro instanceof ErroDeApi &&
+          erro.status === 401
+        ) {
+          router.replace("/admin/login");
+          return;
+        }
+
+        setEstadoEstoque({
+          status: "erro",
+
+          mensagem:
+            erro instanceof ErroDeApi &&
+            erro.status === 403
+
+              ? "Você não possui permissão para consultar o estoque."
+
+              : "Não foi possível carregar as bolsas disponíveis. Atualize a página para tentar novamente.",
+        });
+      }
+    }
+
+    void carregarEstoqueApi();
+
+    return () => {
+      consultaAtiva = false;
+    };
+
+  }, [
+    noNavegador,
+    possuiSessao,
+    possuiPermissao,
+    idTransacao,
+    versaoConsulta,
+    router,
+  ]);
+
+  // ====================================================
+  // ATUALIZAÇÃO INTERNA DOS DADOS
+  //
+  // Executada automaticamente após as operações.
+  // ====================================================
+
+  function atualizarDadosApi() {
+    if (travaOperacao.current) {
+      return;
+    }
+
+    setEstadoApi({
+      status: "carregando",
+    });
+
+    setEstadoEstoque({
+      status: "carregando",
+    });
+
+    setVersaoConsulta(
+      (versao) => versao + 1
+    );
+  }
+
+  // ====================================================
+  // IDENTIFICAR SITUAÇÃO DA CONSULTA
+  // ====================================================
+
+  const idInvalido =
+    idTransacao === null;
+
+  const carregando =
+    possuiSessao &&
+    !idInvalido &&
+    estadoApi.status === "carregando";
+
+  const dadosCarregados =
+    possuiSessao &&
+    !idInvalido &&
+    estadoApi.status === "sucesso";
+
+  const transacao =
+    dadosCarregados &&
+    estadoApi.status === "sucesso"
+      ? estadoApi.transacao
+      : null;
+
+  const itens =
+    dadosCarregados &&
+    estadoApi.status === "sucesso"
+      ? estadoApi.itens
+      : [];
+
+  // ====================================================
+  // INDICADORES DOS ITENS
+  // ====================================================
+
+  const itensAtivos = itens.filter(
+    (item) =>
+      item.transacao_item_status ===
+      STATUS_ITEM_TRANSACAO.ATIVO
+  );
+
+  const itensRemovidos = itens.filter(
+    (item) =>
+      item.transacao_item_status ===
+      STATUS_ITEM_TRANSACAO.REMOVIDO
+  );
+
+  const itensSemStatus = itens.filter(
+    (item) =>
+      item.transacao_item_status === null
+  );
+
+  // ====================================================
+  // REGRAS DE NEGÓCIO
+  // ====================================================
+
+  const transacaoAtiva =
+    transacao !== null &&
+    transacao.transacao_status ===
+      STATUS_TRANSACAO.ATIVA &&
+    transacao.transacao_tipo
+      ?.trim()
+      .toUpperCase() !== "CANCELADA";
+
+  // ====================================================
+  // FLUXO DE DESCARTE
+  // ====================================================
+
+  const transacaoDeDescarte =
+    transacao !== null &&
+    transacao.transacao_tipo ===
+      "Saída por descarte" &&
+    transacao.solicitacao_id === null;
+
+  // ====================================================
+  // PERMISSÃO PARA CANCELAR
+  //
+  // Não permite cancelamento quando existem
+  // itens associados, inclusive itens removidos.
+  // ====================================================
+
+  const podeCancelar =
+    possuiPermissao &&
+    transacaoAtiva &&
+    itens.length === 0;
+
+  // ====================================================
+  // PERMISSÃO PARA ADICIONAR ITEM
+  // ====================================================
+
+  const podeAdicionar =
+    possuiPermissao &&
+    transacaoAtiva &&
+    transacaoDeDescarte;
+
+  // ====================================================
+  // PERMISSÃO PARA REMOVER ITEM
+  // ====================================================
+
+  const podeRemover =
+    possuiPermissao &&
+    transacaoAtiva;
+
+  // ====================================================
+  // BOLSAS ADMINISTRATIVAMENTE DISPONÍVEIS
+  //
+  // Exclui bolsas com saída registrada ou
+  // já vinculadas à transação.
+  // ====================================================
+
+  const bolsasDisponiveis =
+    possuiSessao &&
+    estadoEstoque.status === "sucesso"
+
+      ? filtrarEstoqueDisponivelApi(
+          estadoEstoque.registros
+        ).filter(
+          (registro) =>
+            !itens.some(
+              (item) =>
+                item.estoque_id ===
+                registro.estoque_id
+            )
+        )
+
+      : [];
+
+  // ====================================================
+  // BLOQUEAR OPERAÇÕES DUPLICADAS
+  // ====================================================
+
+  const operacoesBloqueadas =
+    ocupado ||
+    revisarAntesDeRepetir ||
+    estadoApi.status !== "sucesso";
+
+  // ====================================================
+  // INICIAR OPERAÇÃO
+  //
+  // Valida novamente a sessão e as permissões.
+  // ====================================================
+
+  function iniciarOperacao(
+    tipo: Exclude<OperacaoTransacao, null>
+  ): boolean {
+
+    if (
+      USAR_MOCK ||
+      travaOperacao.current ||
+      revisarAntesDeRepetir ||
+      estadoApi.status !== "sucesso" ||
+      idTransacao === null
+    ) {
+      return false;
+    }
+
+    const sessaoAtual = lerSessao();
+
+    if (!sessaoAtual?.token) {
+      router.replace("/admin/login");
+      return false;
+    }
+
+    if (
+      !perfilPodeAlterarTransacao(
+        sessaoAtual.perfil
+      )
+    ) {
+      setErroOperacao(
+        "Você não possui permissão para realizar esta operação."
+      );
+
+      return false;
+    }
+
+    travaOperacao.current = true;
+
+    setOperacao(tipo);
+    setErroOperacao("");
+    setMensagemOperacao("");
+
+    return true;
+  }
+
+  // ====================================================
+  // FINALIZAR OPERAÇÃO
+  //
+  // Consulta novamente os registros.
+  // ====================================================
+
+  function finalizarOperacao() {
+    travaOperacao.current = false;
+
+    setOperacao(null);
+    setItemEmRemocao(null);
+
+    atualizarDadosApi();
+  }
+
+  // ====================================================
+  // TRATAR FALHA DE ESCRITA
+  //
+  // Nunca repete automaticamente uma operação.
+  // ====================================================
+
+  function tratarFalhaOperacao(
+    falha: unknown
+  ) {
+    setRevisarAntesDeRepetir(true);
+
+    if (
+      falha instanceof ErroDeApi &&
+      falha.status === 401
+    ) {
+      router.replace("/admin/login");
+      return;
+    }
+
+    if (
+      falha instanceof ErroDeApi &&
+      falha.status === 403
+    ) {
+      setErroOperacao(
+        "Você não possui permissão para realizar esta operação."
+      );
+      return;
+    }
+
+    if (
+      falha instanceof ErroDeApi &&
+      falha.status === 404
+    ) {
+      setErroOperacao(
+        "Registro não encontrado. Confira os dados antes de continuar."
+      );
+      return;
+    }
+
+    if (
+      falha instanceof ErroDeApi &&
+      falha.status === 409
+    ) {
+      setErroOperacao(
+        "Não foi possível concluir a operação. Confira a situação atual da transação."
+      );
+      return;
+    }
+
+    setErroOperacao(
+      "Não foi possível confirmar a operação. Confira os registros antes de tentar novamente."
+    );
+  }
+
+  // ====================================================
+  // ADICIONAR ITEM À TRANSAÇÃO
+  //
+  // POST /transacoes/:id/itens
+  //
+  // Registra imediatamente a saída da bolsa.
+  // ====================================================
+
+  async function adicionarBolsaReal() {
+
+    if (
+      !podeAdicionar ||
+      transacao === null ||
+      operacoesBloqueadas ||
+      estadoEstoque.status !== "sucesso"
+    ) {
+      return;
+    }
+
+    setErroOperacao("");
+    setMensagemOperacao("");
+
+    const estoqueId =
+      obterIdNumerico(
+        estoqueSelecionado
+      );
+
+    const registro = bolsasDisponiveis.find(
+      (bolsa) =>
+        bolsa.estoque_id === estoqueId
+    );
+
+    if (!registro) {
+      setErroOperacao(
+        "Selecione uma bolsa disponível no estoque."
+      );
+
+      return;
+    }
+
+    const destinoNormalizado =
+      destino.trim();
+
+    if (
+      !destinoNormalizado ||
+      Array.from(destinoNormalizado).length > 45
+    ) {
+      setErroOperacao(
+        "Informe um destino de até 45 caracteres."
+      );
+
+      return;
+    }
+
+    const transacaoId =
+      transacao.transacao_id;
+
+    // CONFIRMAR OPERAÇÃO
+
+    const confirmar = window.confirm(
+      `Confirma a inclusão da bolsa ${registro.bolsa_id} ` +
+      `na transação ${transacaoId}?\n\n` +
+      `Destino: ${destinoNormalizado}.\n\n` +
+      "Esta operação registra imediatamente a saída da bolsa do estoque. " +
+      "Prossiga somente se o descarte estiver autorizado."
+    );
+
+    if (
+      !confirmar ||
+      !iniciarOperacao("adicionar")
+    ) {
+      return;
+    }
+
+    try {
+
+      const resultado =
+        await adicionarItemTransacaoApi(
+          transacaoId,
+          {
+            estoque_id: registro.estoque_id,
+            destino: destinoNormalizado,
+          }
+        );
+
+      setMensagemOperacao(
+        `Bolsa ${resultado.estoque.bolsa_id} adicionada com sucesso. ` +
+        "A saída do estoque foi registrada."
+      );
+
+      setEstoqueSelecionado("");
+
+    } catch (falha) {
+
+      tratarFalhaOperacao(falha);
+
+    } finally {
+
+      finalizarOperacao();
+    }
+  }
+
+  // ====================================================
+  // CANCELAR TRANSAÇÃO
+  //
+  // PUT /transacoes/:id/cancelar
+  // ====================================================
+
+  async function cancelarTransacaoReal() {
+
+    if (
+      !podeCancelar ||
+      transacao === null ||
+      operacoesBloqueadas
+    ) {
+      return;
+    }
+
+    const transacaoId =
+      transacao.transacao_id;
+
+    const confirmar = window.confirm(
+      `Confirma o cancelamento da transação ${transacaoId}?`
+    );
+
+    if (
+      !confirmar ||
+      !iniciarOperacao("cancelar")
+    ) {
+      return;
+    }
+
+    try {
+
+      const cancelada =
+        await cancelarTransacaoApi(
+          transacaoId
+        );
+
+      setMensagemOperacao(
+        `Transação ${cancelada.transacao_id} cancelada com sucesso.`
+      );
+
+      setEstoqueSelecionado("");
+
+    } catch (falha) {
+
+      tratarFalhaOperacao(falha);
+
+    } finally {
+
+      finalizarOperacao();
+    }
+  }
+
+  // ====================================================
+  // REMOVER ITEM DA TRANSAÇÃO
+  //
+  // DELETE /transacoes/:id/itens/:itemId
+  //
+  // A remoção preserva o histórico e não devolve
+  // automaticamente a bolsa ao estoque.
+  // ====================================================
+
+  async function removerItemReal(
+    item: TransacaoItemApi
+  ) {
+
+    if (
+      !podeRemover ||
+      transacao === null ||
+      operacoesBloqueadas ||
+      item.transacao_item_status !==
+        STATUS_ITEM_TRANSACAO.ATIVO ||
+      item.transacao_id !==
+        transacao.transacao_id ||
+      !itensAtivos.some(
+        (registro) =>
+          registro.transacao_item_id ===
+          item.transacao_item_id
+      )
+    ) {
+      return;
+    }
+
+    const transacaoId =
+      transacao.transacao_id;
+
+    const itemId =
+      item.transacao_item_id;
+
+    const confirmar = window.confirm(
+      `Confirma a remoção do item ${itemId}, ` +
+      `referente à bolsa ${item.bolsa_id}?\n\n` +
+      "Esta operação não devolve a bolsa ao estoque.\n\n" +
+      "O item permanecerá no histórico da transação."
+    );
+
+    if (
+      !confirmar ||
+      !iniciarOperacao("remover")
+    ) {
+      return;
+    }
+
+    setItemEmRemocao(itemId);
+
+    try {
+
+      const removido =
+        await removerItemTransacaoApi(
+          transacaoId,
+          itemId
+        );
+
+      setMensagemOperacao(
+        `Item ${removido.transacao_item_id} removido com sucesso. ` +
+        "A bolsa permanece com a saída registrada."
+      );
+
+    } catch (falha) {
+
+      tratarFalhaOperacao(falha);
+
+    } finally {
+
+      finalizarOperacao();
+    }
+  }
+
+  // ====================================================
+  // PROTEGER A INTERFACE DURANTE A VERIFICAÇÃO
+  // DA SESSÃO E O REDIRECIONAMENTO
+  // ====================================================
+
+  if (
+    !noNavegador ||
+    !possuiSessao
+  ) {
+    return null;
+  }
+
+  // ====================================================
+  // INTERFACE - MODO REAL
+  //
+  // Não apresenta informações técnicas ao usuário.
+  // ====================================================
+
+  return (
+    <EstruturaDetalhes ocupado={ocupado}>
+
+      {/* IDENTIFICADOR INVÁLIDO */}
+
+      {idInvalido && (
+        <div
+          role="alert"
+          className="mb-8 rounded-md bg-[#FFF0D4] px-5 py-4 text-sm text-azul-1"
+        >
+          Selecione uma transação na lista de transações.
+        </div>
+      )}
+
+      {/* CARREGAMENTO */}
+
+      {carregando && (
+        <div
+          role="status"
+          className="mb-8 rounded-md bg-card px-5 py-4 text-sm text-azul-1"
+        >
+          Carregando...
+        </div>
+      )}
+
+      {/* TRANSAÇÃO NÃO ENCONTRADA */}
+
+      {!idInvalido &&
+        estadoApi.status === "nao-encontrado" && (
+          <div
+            role="alert"
+            className="mb-8 rounded-md bg-[#FFF0D4] px-5 py-4 text-sm text-azul-1"
+          >
+            <p className="font-semibold">
+              Transação não encontrada.
+            </p>
+
+            <p className="mt-2">
+              Retorne à consulta de transações.
+            </p>
+          </div>
+      )}
+
+      {/* ERRO DE CONSULTA */}
+
+      {!idInvalido &&
+        estadoApi.status === "erro" && (
+          <div
+            role="alert"
+            className="mb-8 rounded-md bg-[#F9D4D8] px-5 py-4 text-sm text-red-800"
+          >
+            {estadoApi.mensagem}
+          </div>
+      )}
+
+      {/* ERRO NA OPERAÇÃO */}
+
+      {erroOperacao && (
+        <div
+          role="alert"
+          className="mb-8 rounded-md bg-[#F9D4D8] px-5 py-4 text-sm text-red-800"
+        >
+          {erroOperacao}
+        </div>
+      )}
+
+      {/* CONFIRMAÇÃO DA OPERAÇÃO */}
+
+      {mensagemOperacao && (
+        <div
+          role="status"
+          className="mb-8 rounded-md bg-[#D0EEE8] px-5 py-4 text-sm font-semibold text-azul-1"
+        >
+          {mensagemOperacao}
+        </div>
+      )}
+
+      {/* REVISÃO APÓS FALHA DE ESCRITA */}
+
+      {revisarAntesDeRepetir && (
+        <div className="mb-8 rounded-md border border-[#E8D09E] bg-[#FFF0D4] px-5 py-4 text-sm text-azul-1">
+
+          <p className="font-semibold">
+            Confira o resultado da operação
+            antes de tentar novamente.
+          </p>
+
+          <div className="mt-4 flex flex-wrap items-center gap-3">
+
+            <ButtonLink
+              href="/admin/estoque/consulta"
+              variante="voltar"
+              tamanho="sm"
+            >
+              Consultar estoque
+            </ButtonLink>
+
+            <ButtonLink
+              href="/admin/estoque/transacoes"
+              variante="voltar"
+              tamanho="sm"
+            >
+              Consultar transações
+            </ButtonLink>
+
+            <Button
+              type="button"
+              variante="suave"
+              tamanho="sm"
+              disabled={
+                ocupado ||
+                estadoApi.status !== "sucesso"
+              }
+              onClick={() => {
+                setRevisarAntesDeRepetir(false);
+                setErroOperacao("");
+              }}
+            >
+              Conferi os registros
+            </Button>
+
+          </div>
+        </div>
+      )}
+
+      {/* DADOS DA TRANSAÇÃO */}
+
+      {transacao && (
+        <>
+
+          {/* PRIMEIRA LINHA */}
+
+          <section className="grid grid-cols-[1fr_1.4fr_1fr_0.8fr] items-end gap-10 px-2">
+
+            <Campo
+              titulo="ID da transação"
+              valor={String(
+                transacao.transacao_id
+              )}
+            />
+
+            <Campo
+              titulo="Tipo de transação"
+              valor={
+                transacao.transacao_tipo?.trim() ||
+                "—"
+              }
+            />
+
+            <Campo
+              titulo="Data da transação"
+              valor="—"
+            />
+
+            <CampoStatus
+              status={
+                obterStatusTransacaoApi(
+                  transacao
+                )
+              }
+            />
+
+          </section>
+
+          {/* SEGUNDA LINHA */}
+
+          <section className="mt-14 grid grid-cols-3 items-end gap-8 px-2">
+
+            <Campo
+              titulo="ID da solicitação"
+              valor={
+                transacao.solicitacao_id !== null
+
+                  ? String(
+                      transacao.solicitacao_id
+                    )
+
+                  : "Não vinculada"
+              }
+            />
+
+            <Campo
+              titulo="Responsável"
+              valor="—"
+            />
+
+            {/* BOTÕES DE AÇÃO */}
+
+            <div className="flex items-center gap-3">
+
+              {/* EDIÇÃO GERAL INDISPONÍVEL */}
+
+              <Button
+                type="button"
+                variante="secundario"
+                tamanho="sm"
+                disabled
+                className="h-9 px-4 text-sm"
+              >
+                Editar
+              </Button>
+
+              {/* CANCELAR TRANSAÇÃO */}
+
+              <Button
+                type="button"
+                variante="cancelar"
+                tamanho="sm"
+                disabled={
+                  operacoesBloqueadas ||
+                  !podeCancelar
+                }
+                onClick={() =>
+                  void cancelarTransacaoReal()
+                }
+                className="h-9 px-4 text-sm"
+              >
+                {operacao === "cancelar"
+
+                  ? "Cancelando..."
+
+                  : "Cancelar"}
+              </Button>
+
+            </div>
+
+          </section>
+
+          {/* RESUMO DOS ITENS */}
+
+          <section className="mt-12 grid grid-cols-4 gap-5">
+
+            {[
+              {
+                titulo: "Total de itens",
+                valor: itens.length,
+              },
+              {
+                titulo: "Itens ativos",
+                valor: itensAtivos.length,
+              },
+              {
+                titulo: "Itens removidos",
+                valor: itensRemovidos.length,
+              },
+              {
+                titulo: "Itens sem status",
+                valor: itensSemStatus.length,
+              },
+            ].map((indicador) => (
+              <div
+                key={indicador.titulo}
+                className="flex min-h-[100px] flex-col justify-between rounded-md bg-card p-5"
+              >
+                <p className="text-sm font-medium text-gray-700">
+                  {indicador.titulo}
+                </p>
+
+                <p className="text-3xl font-bold text-azul-1">
+                  {indicador.valor}
+                </p>
+              </div>
+            ))}
+
+          </section>
+
+          {/* BOLSAS VINCULADAS */}
+
+          <section className="mt-16 px-2">
+
+            <h2 className="mb-6 text-xl font-bold text-preto">
+              Bolsas vinculadas à transação
+            </h2>
+
+            {/* ADICIONAR BOLSA */}
+
+            {podeAdicionar && (
+              <div className="mb-8 rounded-md border border-gray-300 bg-card p-5">
+
+                <h3 className="mb-5 text-lg font-semibold text-azul-1">
+                  Adicionar bolsa
+                </h3>
+
+                {/* CARREGAMENTO */}
+
+                {estadoEstoque.status === "carregando" && (
+                  <p
+                    role="status"
+                    className="mb-4 text-sm text-gray-600"
+                  >
+                    Carregando bolsas disponíveis...
+                  </p>
+                )}
+
+                {/* ERRO NA CONSULTA */}
+
+                {estadoEstoque.status === "erro" && (
+                  <p
+                    role="alert"
+                    className="mb-4 rounded-md bg-[#F9D4D8] px-4 py-3 text-sm text-red-800"
+                  >
+                    {estadoEstoque.mensagem}
+                  </p>
+                )}
+
+                {/* FORMULÁRIO DE INCLUSÃO */}
+
+                <div className="grid grid-cols-[1.5fr_1fr_auto] items-end gap-5">
+
+                  {/* SELECIONAR BOLSA */}
+
+                  <div className="min-w-0">
+
+                    <label
+                      htmlFor="estoqueSelecionado"
+                      className="mb-3 block text-sm font-semibold text-azul-1"
+                    >
+                      Bolsa disponível *
+                    </label>
+
+                    <select
+                      id="estoqueSelecionado"
+                      value={estoqueSelecionado}
+                      onChange={(evento) =>
+                        setEstoqueSelecionado(
+                          evento.target.value
+                        )
+                      }
+                      disabled={
+                        operacoesBloqueadas ||
+                        estadoEstoque.status !== "sucesso" ||
+                        bolsasDisponiveis.length === 0
+                      }
+                      className={classeInput}
+                    >
+
+                      <option value="">
+                        {estadoEstoque.status === "sucesso" &&
+                        bolsasDisponiveis.length === 0
+
+                          ? "Nenhuma bolsa disponível"
+
+                          : "Selecione uma bolsa"}
+                      </option>
+
+                      {bolsasDisponiveis.map(
+                        (registro) => (
+                          <option
+                            key={registro.estoque_id}
+                            value={registro.estoque_id}
+                          >
+                            Bolsa {registro.bolsa_id}
+                            {" — "}
+                            Estoque {registro.estoque_id}
+                          </option>
+                        )
+                      )}
+
+                    </select>
+
+                  </div>
+
+                  {/* DESTINO */}
+
+                  <div className="min-w-0">
+
+                    <label
+                      htmlFor="destinoItem"
+                      className="mb-3 block text-sm font-semibold text-azul-1"
+                    >
+                      Destino *
+                    </label>
+
+                    <input
+                      id="destinoItem"
+                      type="text"
+                      value={destino}
+                      maxLength={45}
+                      disabled={
+                        operacoesBloqueadas ||
+                        estadoEstoque.status !== "sucesso"
+                      }
+                      onChange={(evento) =>
+                        setDestino(
+                          evento.target.value
+                        )
+                      }
+                      placeholder="Informe o destino"
+                      className={classeInput}
+                    />
+
+                  </div>
+
+                  {/* BOTÃO DE INCLUSÃO */}
+
+                  <Button
+                    type="button"
+                    variante="secundario"
+                    tamanho="sm"
+                    className="h-9 px-5 text-sm"
+                    disabled={
+                      operacoesBloqueadas ||
+                      estadoEstoque.status !== "sucesso" ||
+                      !bolsasDisponiveis.some(
+                        (registro) =>
+                          String(registro.estoque_id) ===
+                          estoqueSelecionado
+                      ) ||
+                      !destino.trim()
+                    }
+                    onClick={() =>
+                      void adicionarBolsaReal()
+                    }
+                  >
+                    {operacao === "adicionar"
+
+                      ? "Adicionando..."
+
+                      : "+ Adicionar bolsa"}
+                  </Button>
+
+                </div>
+
+                {/* ORIENTAÇÃO OPERACIONAL */}
+
+                <p className="mt-4 text-sm text-gray-600">
+                  A inclusão registra imediatamente a saída
+                  da bolsa do estoque. Utilize somente
+                  bolsas com descarte previamente autorizado.
+                </p>
+
+              </div>
+            )}
+
+            {/* TABELA DE ITENS */}
+
+            <div className="overflow-x-auto bg-card">
+
+              <table className="w-full border-collapse text-center text-sm">
+
+                <thead className="bg-[#D1E1F1] text-azul-1">
+
+                  <tr>
+
+                    <th className="px-4 py-3">
+                      ID do Item
+                    </th>
+
+                    <th className="px-4 py-3">
+                      ID da Bolsa
+                    </th>
+
+                    <th className="px-4 py-3">
+                      ID do Estoque
+                    </th>
+
+                    <th className="px-4 py-3">
+                      Destino
+                    </th>
+
+                    <th className="px-4 py-3">
+                      Data da Saída
+                    </th>
+
+                    <th className="px-4 py-3">
+                      Situação
+                    </th>
+
+                    {possuiPermissao && (
+                      <th className="px-4 py-3">
+                        Ações
+                      </th>
+                    )}
+
+                  </tr>
+
+                </thead>
+
+                {/* REGISTROS */}
+
+                <tbody>
+
+                  {itens.map((item) => (
+
+                    <tr
+                      key={item.transacao_item_id}
+                      className="h-[86px] border-b border-gray-100 text-preto hover:bg-gray-50"
+                    >
+
+                      {/* ID DO ITEM */}
+
+                      <td className="px-4 font-medium">
+                        {item.transacao_item_id}
+                      </td>
+
+                      {/* ID DA BOLSA */}
+
+                      <td className="px-4 font-semibold">
+
+                        {ocupado ? (
+                          <span className="text-azul-1">
+                            {item.bolsa_id}
+                          </span>
+                        ) : (
+                          <Link
+                            href={`/admin/estoque/consulta/detalhe?id=${encodeURIComponent(
+                              String(item.estoque_id)
+                            )}`}
+                            aria-label={`Consultar detalhes da bolsa ${item.bolsa_id}`}
+                            title={`Consultar bolsa ${item.bolsa_id}`}
+                            className="font-semibold text-azul-1 hover:underline"
+                          >
+                            {item.bolsa_id}
+                          </Link>
+                        )}
+
+                      </td>
+
+                      {/* ID DO ESTOQUE */}
+
+                      <td className="px-4 font-medium">
+                        {item.estoque_id}
+                      </td>
+
+                      {/* DESTINO */}
+
+                      <td className="px-4 font-medium">
+                        {item.transacao_item_destino.trim() ||
+                          "—"}
+                      </td>
+
+                      {/* DATA DA SAÍDA */}
+
+                      <td className="px-4 font-medium">
+                        {formatarDataSaidaApi(
+                          item.transacao_item_data_saida
+                        )}
+                      </td>
+
+                      {/* SITUAÇÃO */}
+
+                      <td className="px-4">
+
+                        <span
+                          className={`inline-block rounded-full px-3 py-2 text-xs font-semibold text-azul-1 ${
+                            item.transacao_item_status ===
+                            STATUS_ITEM_TRANSACAO.ATIVO
+
+                              ? "bg-[#D0EEE8]"
+
+                              : "bg-gray-200"
+                          }`}
+                        >
+                          {obterStatusItemApi(item)}
+                        </span>
+
+                      </td>
+
+                      {/* REMOVER ITEM */}
+
+                      {possuiPermissao && (
+
+                        <td className="px-4 py-3">
+
+                          {item.transacao_item_status ===
+                          STATUS_ITEM_TRANSACAO.ATIVO ? (
+
+                            <Button
+                              type="button"
+                              variante="cancelar"
+                              tamanho="sm"
+                              className="h-9 px-3 text-sm"
+                              disabled={
+                                operacoesBloqueadas ||
+                                !podeRemover
+                              }
+                              aria-label={`Remover item ${item.transacao_item_id}`}
+                              onClick={() =>
+                                void removerItemReal(item)
+                              }
+                            >
+
+                              {operacao === "remover" &&
+                              itemEmRemocao ===
+                                item.transacao_item_id
+
+                                ? "Removendo..."
+
+                                : "Remover"}
+
+                            </Button>
+
+                          ) : (
+
+                            <span className="text-sm text-gray-500">
+
+                              {item.transacao_item_status ===
+                              STATUS_ITEM_TRANSACAO.REMOVIDO
+
+                                ? "Removido"
+
+                                : "—"}
+
+                            </span>
+
+                          )}
+
+                        </td>
+
+                      )}
+
+                    </tr>
+
+                  ))}
+
+                  {/* NENHUM ITEM VINCULADO */}
+
+                  {itens.length === 0 && (
+                    <tr>
+                      <td
+                        colSpan={
+                          possuiPermissao ? 7 : 6
+                        }
+                        className="px-4 py-12 text-gray-600"
+                      >
+                        Nenhuma bolsa vinculada à transação.
+                      </td>
+                    </tr>
+                  )}
+
+                </tbody>
+
+              </table>
+
+            </div>
+
+            {/* ORIENTAÇÃO PARA CONSULTA */}
+
+            {itens.length > 0 && (
+              <p className="mt-3 text-sm text-gray-600">
+                Clique no ID de uma bolsa para consultar
+                seus detalhes e histórico de movimentações.
+              </p>
+            )}
+
+          </section>
+
+          {/* OBSERVAÇÕES */}
+
+          <section className="mt-14 px-2">
+
+            <h2 className="mb-4 text-xl font-bold text-preto">
+              Observações
+            </h2>
+
+            <div className="min-h-[120px] whitespace-pre-wrap break-words rounded-md border border-gray-300 bg-card px-5 py-4 text-sm text-gray-500">
+              —
+            </div>
+
+          </section>
+
+        </>
+      )}
+
+    </EstruturaDetalhes>
+  );
+}
+
+// ======================================================
+// PREPARAR PARÂMETROS RECEBIDOS PELA URL
+//
+// A propriedade key reinicia os estados quando
 // outra transação é consultada.
 // ======================================================
 
 function DetalhesTransacaoComParametros() {
-
-  const parametros =
-    useSearchParams();
+  const parametros = useSearchParams();
 
   const id =
     parametros.get("id") ?? "";
@@ -1185,12 +2835,21 @@ function DetalhesTransacaoComParametros() {
     obterSnapshotServidor
   );
 
+  if (!USAR_MOCK) {
+    return (
+      <DetalhesTransacaoApi
+        key={id}
+        id={id}
+      />
+    );
+  }
+
   if (!dataReferencia) {
     return null;
   }
 
   return (
-    <DetalhesTransacao
+    <DetalhesTransacaoMock
       key={`${dataReferencia}:${id}`}
       id={id}
       dataReferencia={dataReferencia}
@@ -1199,12 +2858,11 @@ function DetalhesTransacaoComParametros() {
 }
 
 // ======================================================
-// MS2 - ESTOQUE
 // Suspense necessário para exportação estática
+// da página que utiliza useSearchParams.
 // ======================================================
 
 export default function DetalhesTransacaoPage() {
-
   return (
     <Suspense fallback={null}>
       <DetalhesTransacaoComParametros />
