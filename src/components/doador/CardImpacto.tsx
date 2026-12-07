@@ -1,8 +1,8 @@
 import Image from "next/image";
-import Link from "next/link";
 import { intervaloEmDias } from "@/lib/regras";
 import type { Doador } from "@/models/doador";
 import { imagem } from "@/lib/imagem";
+import { HOME_PUBLICA } from "@/lib/rotas";
 
 interface CardImpactoProps {
   genero: Doador["doador_genero"];
@@ -39,12 +39,12 @@ export function CardImpacto({ genero, ultimaDoacao }: CardImpactoProps) {
           : "Você ainda não doou, mas pode começar hoje. Convide um amigo para doar junto!"}
       </p>
 
-      <Link
-        href="/"
+      <a
+        href={HOME_PUBLICA}
         className="rounded-md bg-branco px-4 py-1.5 text-xs font-semibold text-vermelho-1 transition hover:bg-branco/90"
       >
         Saiba mais
-      </Link>
+      </a>
     </section>
   );
 }

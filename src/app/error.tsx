@@ -1,7 +1,7 @@
 "use client";
 
-import Link from "next/link";
 import { Button } from "@/components/ui/Button";
+import { HOME_PUBLICA } from "@/lib/rotas";
 
 // Aparece quando alguma coisa quebra durante o uso. O "reset" tenta carregar a página de novo.
 export default function PaginaComErro({ reset }: { error: Error; reset: () => void }) {
@@ -15,12 +15,12 @@ export default function PaginaComErro({ reset }: { error: Error; reset: () => vo
       </div>
       <div className="flex flex-wrap justify-center gap-3">
         <Button onClick={reset}>Tentar de novo</Button>
-        <Link
-          href="/"
+        <a
+          href={HOME_PUBLICA}
           className="rounded-full border-2 border-preto px-6 py-2 text-sm font-semibold text-preto transition hover:bg-preto hover:text-branco"
         >
           Ir para o início
-        </Link>
+        </a>
       </div>
     </main>
   );
