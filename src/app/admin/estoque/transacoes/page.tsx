@@ -106,6 +106,11 @@ const POSSUI_BASE_COMPLEMENTAR =
 
 const ITENS_POR_PAGINA = 8;
 
+// A tabela possui a mesma quantidade de colunas
+// no localhost e no servidor do Senac.
+
+const QUANTIDADE_COLUNAS = 7;
+
 // ======================================================
 // TIPOS UTILIZADOS NA CONSULTA
 // ======================================================
@@ -149,7 +154,6 @@ type LinhaTransacao = {
   bolsa: string;
   tipoSanguineo: string;
   status: StatusConsulta;
-  solicitacao?: string;
   href: string;
 };
 
@@ -414,6 +418,8 @@ function converterTransacaoLocal(
 //
 // Os itens vinculados são consultados na página
 // de detalhes da transação.
+//
+// A estrutura visual permanece igual à do localhost.
 // ======================================================
 
 function converterTransacaoApi(
@@ -440,11 +446,6 @@ function converterTransacaoApi(
       transacao
     ),
 
-    solicitacao:
-      transacao.solicitacao_id !== null
-        ? String(transacao.solicitacao_id)
-        : "—",
-
     href:
       `/admin/estoque/transacoes/detalhe?id=${encodeURIComponent(
         String(transacao.transacao_id)
@@ -461,6 +462,9 @@ function converterTransacaoApi(
 // - ID da solicitação;
 // - Tipo da transação;
 // - Status.
+//
+// O ID da solicitação permanece disponível
+// internamente, mesmo sem uma coluna específica.
 // ======================================================
 
 function pesquisarTransacoesApi(
@@ -649,6 +653,18 @@ function obterStatusInicial(
 
 // ======================================================
 // CABEÇALHO DA TABELA
+//
+// Estrutura visual padronizada:
+//
+// 1. ID da Transação
+// 2. Data
+// 3. Tipo de Transação
+// 4. ID da Bolsa
+// 5. Tipo Sanguíneo
+// 6. Status
+// 7. Detalhes
+//
+// O cabeçalho é igual em todos os ambientes.
 // ======================================================
 
 function CabecalhoTabela() {
@@ -676,12 +692,6 @@ function CabecalhoTabela() {
         <th className="px-3 py-3">
           Tipo Sanguíneo
         </th>
-
-        {!USAR_MOCK && (
-          <th className="px-3 py-3">
-            ID da Solicitação
-          </th>
-        )}
 
         <th className="px-3 py-3">
           Status
@@ -754,6 +764,7 @@ function ConsultaTransacoes({
     ) {
       router.replace("/admin/login");
     }
+
   }, [
     noNavegador,
     possuiSessao,
@@ -1416,13 +1427,6 @@ function ConsultaTransacoes({
     statusSelecionado !== "Todos";
 
   // ====================================================
-  // QUANTIDADE DE COLUNAS DA TABELA
-  // ====================================================
-
-  const quantidadeColunas =
-    USAR_MOCK ? 7 : 8;
-
-  // ====================================================
   // PROTEGER INTERFACE DURANTE REDIRECIONAMENTO
   //
   // Todos os hooks são executados antes deste retorno.
@@ -1492,10 +1496,12 @@ function ConsultaTransacoes({
             aria-label="Pesquisar transações"
             className="rounded-none border-l border-gray-300 px-5"
           >
+
             <Search
               size={22}
               aria-hidden="true"
             />
+
           </Button>
 
         </form>
@@ -1520,7 +1526,9 @@ function ConsultaTransacoes({
               tamanho="sm"
               className="h-11 px-5 text-sm"
             >
+
               + Nova transação
+
             </ButtonLink>
 
             {/* SOLICITAÇÕES HOSPITALARES */}
@@ -1533,7 +1541,9 @@ function ConsultaTransacoes({
                 tamanho="sm"
                 className="h-11 px-6 text-sm"
               >
+
                 Solicitações
+
               </ButtonLink>
 
             ) : (
@@ -1545,7 +1555,9 @@ function ConsultaTransacoes({
                 disabled
                 className="h-11 px-6 text-sm"
               >
+
                 Solicitações
+
               </Button>
 
             )}
@@ -1568,7 +1580,9 @@ function ConsultaTransacoes({
               htmlFor="filtro-tipo-transacao"
               className="text-sm font-semibold text-azul-1"
             >
+
               Tipo de transação
+
             </label>
 
             <select
@@ -1583,19 +1597,25 @@ function ConsultaTransacoes({
             >
 
               <option value="Todas">
+
                 Todas
+
               </option>
 
               {tiposDisponiveis.map(
                 (tipo) => (
+
                   <option
                     key={tipo}
                     value={tipo}
                   >
+
                     {tipo === "—"
                       ? "Não informado"
                       : tipo}
+
                   </option>
+
                 )
               )}
 
@@ -1611,7 +1631,9 @@ function ConsultaTransacoes({
               htmlFor="filtro-data-transacoes"
               className="text-sm font-semibold text-azul-1"
             >
+
               Data da transação
+
             </label>
 
             <input
@@ -1642,7 +1664,9 @@ function ConsultaTransacoes({
               htmlFor="filtro-status-transacao"
               className="text-sm font-semibold text-azul-1"
             >
+
               Status
+
             </label>
 
             <select
@@ -1657,11 +1681,14 @@ function ConsultaTransacoes({
             >
 
               <option value="Todos">
+
                 Todos
+
               </option>
 
               {statusDisponiveis.map(
                 (status) => (
+
                   <option
                     key={status}
                     value={status}
@@ -1670,8 +1697,11 @@ function ConsultaTransacoes({
                       !STATUS_API.includes(status)
                     }
                   >
+
                     {status}
+
                   </option>
+
                 )
               )}
 
@@ -1686,11 +1716,15 @@ function ConsultaTransacoes({
             <div className="flex flex-col gap-2">
 
               <span className="text-sm font-semibold text-azul-1">
+
                 Período selecionado
+
               </span>
 
               <div className="flex h-11 items-center rounded-md border border-[#E8D09E] bg-[#FFF0D4] px-4 text-sm font-medium text-azul-1">
+
                 {formatarMes(mesSelecionado)}
+
               </div>
 
             </div>
@@ -1708,7 +1742,9 @@ function ConsultaTransacoes({
               className="h-11 px-5 text-sm"
               onClick={limparFiltros}
             >
+
               Limpar filtros
+
             </Button>
 
           )}
@@ -1773,6 +1809,11 @@ function ConsultaTransacoes({
 
         {/* ============================================
             TABELA DE TRANSAÇÕES
+
+            Estrutura visual igual no localhost
+            e no servidor do Senac.
+
+            Não apresenta a coluna ID da Solicitação.
             ============================================ */}
 
         <div className="overflow-x-auto bg-card">
@@ -1796,42 +1837,42 @@ function ConsultaTransacoes({
                     {/* ID DA TRANSAÇÃO */}
 
                     <td className="px-3 font-semibold">
+
                       {transacao.id}
+
                     </td>
 
                     {/* DATA */}
 
                     <td className="px-3">
+
                       {transacao.data}
+
                     </td>
 
                     {/* TIPO DE TRANSAÇÃO */}
 
                     <td className="px-3 font-medium">
+
                       {transacao.tipo}
+
                     </td>
 
                     {/* ID DAS BOLSAS */}
 
                     <td className="px-3 py-3 font-medium">
+
                       {transacao.bolsa}
+
                     </td>
 
                     {/* TIPO SANGUÍNEO */}
 
                     <td className="px-3 font-semibold">
+
                       {transacao.tipoSanguineo}
+
                     </td>
-
-                    {/* ID DA SOLICITAÇÃO */}
-
-                    {!USAR_MOCK && (
-
-                      <td className="px-3 font-medium">
-                        {transacao.solicitacao ?? "—"}
-                      </td>
-
-                    )}
 
                     {/* STATUS */}
 
@@ -1842,7 +1883,9 @@ function ConsultaTransacoes({
                           transacao.status
                         )}`}
                       >
+
                         {transacao.status}
+
                       </span>
 
                     </td>
@@ -1879,11 +1922,13 @@ function ConsultaTransacoes({
                 <tr>
 
                   <td
-                    colSpan={quantidadeColunas}
+                    colSpan={QUANTIDADE_COLUNAS}
                     className="px-4 py-12 text-gray-600"
                     role="alert"
                   >
+
                     {erroApi}
+
                   </td>
 
                 </tr>
@@ -1898,11 +1943,13 @@ function ConsultaTransacoes({
                   <tr>
 
                     <td
-                      colSpan={quantidadeColunas}
+                      colSpan={QUANTIDADE_COLUNAS}
                       className="px-4 py-12 text-gray-600"
                       role="status"
                     >
+
                       Carregando transações...
+
                     </td>
 
                   </tr>
@@ -1917,7 +1964,7 @@ function ConsultaTransacoes({
                   <tr>
 
                     <td
-                      colSpan={quantidadeColunas}
+                      colSpan={QUANTIDADE_COLUNAS}
                       className="px-4 py-12 text-gray-600"
                       role="status"
                     >
@@ -1940,7 +1987,7 @@ function ConsultaTransacoes({
                   <tr>
 
                     <td
-                      colSpan={quantidadeColunas}
+                      colSpan={QUANTIDADE_COLUNAS}
                       className="px-4 py-12 text-gray-600"
                     >
 
@@ -1989,7 +2036,9 @@ function ConsultaTransacoes({
               aria-label="Página anterior"
               className="min-w-8 !px-2 !py-1 text-base"
             >
+
               ‹
+
             </Button>
 
             {/* NÚMEROS DAS PÁGINAS */}
@@ -2024,7 +2073,9 @@ function ConsultaTransacoes({
                   }
                   className="min-w-8 !px-2 !py-1"
                 >
+
                   {pagina}
+
                 </Button>
 
               )
@@ -2051,7 +2102,9 @@ function ConsultaTransacoes({
               aria-label="Próxima página"
               className="min-w-8 !px-2 !py-1 text-base"
             >
+
               ›
+
             </Button>
 
           </div>
@@ -2120,7 +2173,9 @@ function ConsultaTransacoes({
             tamanho="md"
             className="min-w-32"
           >
+
             Voltar
+
           </ButtonLink>
 
         </div>
