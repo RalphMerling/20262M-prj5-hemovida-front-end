@@ -38,7 +38,7 @@ import {
 } from "@/components/ui/Button";
 
 // ======================================================
-// CONFIGURAÇÃO COMPARTILHADA DA API
+// CONFIGURAÇÃO DA API
 // ======================================================
 
 import { USAR_MOCK } from "@/services/api";
@@ -57,12 +57,13 @@ import {
 // ======================================================
 
 import {
+  USAR_SOLICITACOES_ACADEMICAS,
+  podeOperarSolicitacoesAcademicas,
   HOSPITAIS_SOLICITACOES,
   TIPOS_SANGUINEOS_SOLICITACOES,
   inscreverSolicitacoes,
   obterSnapshotSolicitacoes,
   obterSnapshotSolicitacoesServidor,
-  criarSolicitacoesSimuladas,
   obterBolsasParaSolicitacao,
   obterBolsaVinculadaSolicitacao,
   atualizarSolicitacao,
@@ -75,31 +76,6 @@ import {
   type DadosEdicaoSolicitacao,
   type ResultadoOperacaoSolicitacao,
 } from "@/data/estoque/solicitacoes";
-
-// ======================================================
-// BASE COMPLEMENTAR DO MS2
-// ======================================================
-
-import {
-  USAR_DADOS_DEMONSTRACAO_MS2,
-  obterBolsasDemonstracao,
-} from "@/data/estoque/demonstracao";
-
-// ======================================================
-// CONFIGURAÇÃO INTERNA
-//
-// Mantém a configuração global da API.
-//
-// As operações locais continuam restritas ao
-// ambiente configurado com USAR_MOCK.
-//
-// Os registros complementares são disponibilizados
-// somente para consulta.
-// ======================================================
-
-const USAR_DEMONSTRACAO =
-  !USAR_MOCK &&
-  USAR_DADOS_DEMONSTRACAO_MS2;
 
 // ======================================================
 // IDENTIFICAÇÃO DO NAVEGADOR
@@ -117,32 +93,8 @@ function estaNoServidor() {
   return false;
 }
 
-// ======================================================
-// MONITORAR ALTERAÇÕES LOCAIS
-// ======================================================
-
-function inscreverAlteracoesSolicitacoes(
-  atualizar: () => void
-) {
-  if (!USAR_MOCK) {
-    return () => {};
-  }
-
-  return inscreverSolicitacoes(
-    atualizar
-  );
-}
-
-// ======================================================
-// RECUPERAR SNAPSHOT LOCAL
-// ======================================================
-
-function obterSnapshotLocal(): string {
-  if (!USAR_MOCK) {
-    return "[]";
-  }
-
-  return obterSnapshotSolicitacoes();
+function obterSnapshotDataServidor() {
+  return "";
 }
 
 // ======================================================
@@ -150,12 +102,11 @@ function obterSnapshotLocal(): string {
 // ======================================================
 
 function useUsuarioEstoque() {
-  const noNavegador =
-    useSyncExternalStore(
-      inscreverNavegador,
-      estaNoNavegador,
-      estaNoServidor
-    );
+  const noNavegador = useSyncExternalStore(
+    inscreverNavegador,
+    estaNoNavegador,
+    estaNoServidor
+  );
 
   const sessao =
     noNavegador
@@ -172,9 +123,7 @@ function useUsuarioEstoque() {
       nome: sessao?.nome ?? "",
 
       cargo: sessao
-        ? CARGO_POR_PERFIL[
-            sessao.perfil
-          ]
+        ? CARGO_POR_PERFIL[sessao.perfil]
         : "",
     },
   };
@@ -191,12 +140,17 @@ function formatarData(
     return "—";
   }
 
-  const [ano, mes, dia] =
-    data.split("-");
+  const correspondencia =
+    /^(\d{4})-(\d{2})-(\d{2})$/.exec(
+      data
+    );
 
-  if (!ano || !mes || !dia) {
+  if (!correspondencia) {
     return "—";
   }
+
+  const [, ano, mes, dia] =
+    correspondencia;
 
   return `${dia}/${mes}/${ano}`;
 }
@@ -224,32 +178,6 @@ function corStatus(
 }
 
 // ======================================================
-// CAMPO SOMENTE PARA CONSULTA
-// ======================================================
-
-function Campo({
-  titulo,
-  valor,
-}: {
-  titulo: string;
-  valor: string;
-}) {
-  return (
-    <div className="min-w-0">
-
-      <p className="mb-3 text-xl font-semibold text-preto">
-        {titulo}
-      </p>
-
-      <div className="min-h-10 break-words rounded-md border border-gray-300 bg-card px-4 py-2 text-sm font-semibold text-preto">
-        {valor}
-      </div>
-
-    </div>
-  );
-}
-
-// ======================================================
 // ESTILOS COMPARTILHADOS
 // ======================================================
 
@@ -266,6 +194,32 @@ const classeBotaoAcao =
 
 const classeBotaoVoltar =
   "h-11 min-w-[160px] shrink-0 px-5 text-sm";
+
+// ======================================================
+// CAMPO SOMENTE PARA CONSULTA
+// ======================================================
+
+function Campo({
+  titulo,
+  valor,
+}: {
+  titulo: string;
+  valor: string;
+}) {
+  return (
+    <div className="min-w-0">
+
+      <p className={classeLabel}>
+        {titulo}
+      </p>
+
+      <div className="min-h-10 break-words rounded-md border border-gray-300 bg-card px-4 py-2 text-sm font-semibold text-preto">
+        {valor}
+      </div>
+
+    </div>
+  );
+}
 
 // ======================================================
 // TÍTULO E SETA DE RETORNO
@@ -382,22 +336,12 @@ function CabecalhoHistorico() {
 
 // ======================================================
 // DETALHES DA SOLICITAÇÃO
-//
-// Preserva as regras de negócio do mock local.
-//
-// No ambiente Senac, utiliza a mesma base
-// apresentada na consulta de solicitações.
-//
-// Nenhuma operação de escrita é realizada sobre
-// os registros complementares.
 // ======================================================
 
 function DetalhesSolicitacaoLocal({
   id,
-  origemDemonstrativa = false,
 }: {
   id: string;
-  origemDemonstrativa?: boolean;
 }) {
 
   // ====================================================
@@ -417,7 +361,7 @@ function DetalhesSolicitacaoLocal({
   } = useUsuarioEstoque();
 
   // ====================================================
-  // PROTEGER ACESSO NO AMBIENTE SENAC
+  // PROTEGER ACESSO
   // ====================================================
 
   useEffect(() => {
@@ -437,83 +381,51 @@ function DetalhesSolicitacaoLocal({
   ]);
 
   // ====================================================
-  // IDENTIFICAR MODO DE CONSULTA
+  // DATA DE REFERÊNCIA
   // ====================================================
 
-  const somenteConsulta =
-    !USAR_MOCK;
-
-  const consultaDemonstracao =
-    USAR_DEMONSTRACAO &&
-    origemDemonstrativa;
+  const dataReferencia = useSyncExternalStore(
+    inscreverNavegador,
+    obterDataHoje,
+    obterSnapshotDataServidor
+  );
 
   // ====================================================
   // MONITORAR SOLICITAÇÕES
   // ====================================================
 
-  const snapshot =
-    useSyncExternalStore(
-      inscreverAlteracoesSolicitacoes,
-      obterSnapshotLocal,
-      obterSnapshotSolicitacoesServidor
-    );
+  const snapshot = useSyncExternalStore(
+    inscreverSolicitacoes,
+    obterSnapshotSolicitacoes,
+    obterSnapshotSolicitacoesServidor
+  );
 
   // ====================================================
-  // RECUPERAR SOLICITAÇÕES DO MOCK LOCAL
-  // ====================================================
-
-  const solicitacoesMock =
-    useMemo<Solicitacao[]>(() => {
-      if (
-        !USAR_MOCK ||
-        !snapshot
-      ) {
-        return [];
-      }
-
-      return JSON.parse(
-        snapshot
-      ) as Solicitacao[];
-
-    }, [snapshot]);
-
-  // ====================================================
-  // RECUPERAR BASE COMPLEMENTAR
-  //
-  // Utiliza a mesma função da página de listagem.
-  //
-  // Não modifica o sessionStorage nem o banco
-  // de dados.
-  // ====================================================
-
-  const solicitacoesDemonstracao =
-    useMemo<Solicitacao[]>(() => {
-      if (
-        !consultaDemonstracao ||
-        !noNavegador ||
-        !possuiSessao
-      ) {
-        return [];
-      }
-
-      return criarSolicitacoesSimuladas();
-
-    }, [
-      consultaDemonstracao,
-      noNavegador,
-      possuiSessao,
-    ]);
-
-  // ====================================================
-  // SELECIONAR BASE DE SOLICITAÇÕES
+  // RECUPERAR SOLICITAÇÕES
   // ====================================================
 
   const solicitacoes =
-    USAR_MOCK
+    useMemo<Solicitacao[]>(() => {
+      if (!snapshot) {
+        return [];
+      }
 
-      ? solicitacoesMock
+      try {
+        const registros: unknown =
+          JSON.parse(snapshot);
 
-      : solicitacoesDemonstracao;
+        if (
+          !Array.isArray(registros)
+        ) {
+          return [];
+        }
+
+        return registros as Solicitacao[];
+
+      } catch {
+        return [];
+      }
+    }, [snapshot]);
 
   // ====================================================
   // LOCALIZAR SOLICITAÇÃO
@@ -521,6 +433,7 @@ function DetalhesSolicitacaoLocal({
 
   const solicitacao =
     useMemo(() => {
+
       return (
         solicitacoes.find(
           (item) =>
@@ -566,50 +479,18 @@ function DetalhesSolicitacaoLocal({
   ] = useState("");
 
   // ====================================================
-  // DATA DE REFERÊNCIA
+  // AGUARDAR CARREGAMENTO
   // ====================================================
 
-  const dataReferencia =
-    noNavegador
-
-      ? obterDataHoje()
-
-      : "";
-
-  // ====================================================
-  // RECUPERAR BOLSAS DA BASE COMPLEMENTAR
-  // ====================================================
-
-  const bolsasDemonstracao =
-    useMemo(() => {
-      if (
-        !consultaDemonstracao ||
-        !possuiSessao ||
-        !dataReferencia
-      ) {
-        return [];
-      }
-
-      return obterBolsasDemonstracao(
-        dataReferencia
-      );
-
-    }, [
-      consultaDemonstracao,
-      possuiSessao,
-      dataReferencia,
-    ]);
-
-  // ====================================================
-  // AGUARDAR CARREGAMENTO DO NAVEGADOR
-  // ====================================================
-
-  if (!noNavegador) {
+  if (
+    !noNavegador ||
+    !dataReferencia
+  ) {
     return null;
   }
 
   // ====================================================
-  // PROTEGER INTERFACE NO SENAC
+  // PROTEGER INTERFACE
   // ====================================================
 
   if (
@@ -668,7 +549,7 @@ function DetalhesSolicitacaoLocal({
   }
 
   // ====================================================
-  // DADOS ATUAIS
+  // DADOS ATUAIS DA SOLICITAÇÃO
   // ====================================================
 
   const idSolicitacao =
@@ -679,6 +560,9 @@ function DetalhesSolicitacaoLocal({
 
   const pendente =
     status === "Pendente";
+
+  const somenteConsulta =
+    !podeOperarSolicitacoesAcademicas();
 
   const podeEditar =
     !somenteConsulta &&
@@ -702,54 +586,20 @@ function DetalhesSolicitacaoLocal({
 
   // ====================================================
   // BOLSA VINCULADA
-  //
-  // LOCALHOST:
-  // Recupera a bolsa do estoque atualizado.
-  //
-  // SENAC:
-  // Consulta a base complementar.
-  //
-  // Não associa informações fictícias aos
-  // registros persistidos pela API.
   // ====================================================
 
+  const possuiVinculo =
+    solicitacao.bolsa !== null;
+
   const bolsaVinculada =
-    USAR_MOCK
+    possuiVinculo
 
       ? obterBolsaVinculadaSolicitacao(
           idSolicitacao,
           dataReferencia
         )
 
-      : bolsasDemonstracao.find(
-          (bolsa) =>
-            bolsa.id ===
-            solicitacao.bolsa
-        ) ?? null;
-
-  const possuiVinculo =
-    solicitacao.bolsa !== null;
-
-  // ====================================================
-  // BOLSAS ELEGÍVEIS PARA VINCULAÇÃO
-  //
-  // A seleção permanece habilitada exclusivamente
-  // no ambiente local.
-  // ====================================================
-
-  const bolsasDisponiveis =
-    USAR_MOCK &&
-    selecionandoBolsa &&
-    pendente &&
-    !editando &&
-    !possuiVinculo
-
-      ? obterBolsasParaSolicitacao(
-          idSolicitacao,
-          dataReferencia
-        )
-
-      : [];
+      : null;
 
   // ====================================================
   // PERMISSÕES DAS OPERAÇÕES
@@ -765,7 +615,8 @@ function DetalhesSolicitacaoLocal({
     !somenteConsulta &&
     pendente &&
     !editando &&
-    possuiVinculo;
+    possuiVinculo &&
+    !selecionandoBolsa;
 
   const podeAprovar =
     !somenteConsulta &&
@@ -782,12 +633,59 @@ function DetalhesSolicitacaoLocal({
     !selecionandoBolsa;
 
   // ====================================================
+  // BOLSAS ELEGÍVEIS PARA VINCULAÇÃO
+  // ====================================================
+
+  const bolsasDisponiveis =
+    selecionandoBolsa &&
+    podeVincular
+
+      ? obterBolsasParaSolicitacao(
+          idSolicitacao,
+          dataReferencia
+        )
+
+      : [];
+
+  // ====================================================
   // LIMPAR MENSAGENS
   // ====================================================
 
   function limparMensagens() {
     setErro("");
     setMensagem("");
+  }
+
+  // ====================================================
+  // VALIDAR PERMISSÃO ANTES DAS OPERAÇÕES
+  // ====================================================
+
+  function validarPermissao(): boolean {
+
+    if (!USAR_MOCK) {
+      const sessaoAtual =
+        lerSessao();
+
+      if (!sessaoAtual?.token) {
+        router.replace(
+          "/admin/login"
+        );
+
+        return false;
+      }
+    }
+
+    if (
+      !podeOperarSolicitacoesAcademicas()
+    ) {
+      setErro(
+        "Você não possui permissão para realizar esta operação."
+      );
+
+      return false;
+    }
+
+    return true;
   }
 
   // ====================================================
@@ -798,6 +696,7 @@ function DetalhesSolicitacaoLocal({
     resultado: ResultadoOperacaoSolicitacao,
     textoSucesso: string
   ): boolean {
+
     limparMensagens();
 
     if (!resultado.sucesso) {
@@ -820,12 +719,16 @@ function DetalhesSolicitacaoLocal({
   // ====================================================
 
   function iniciarEdicao() {
+
     if (
-      !USAR_MOCK ||
       !podeEditar ||
       !solicitacao ||
       selecionandoBolsa
     ) {
+      return;
+    }
+
+    if (!validarPermissao()) {
       return;
     }
 
@@ -848,11 +751,15 @@ function DetalhesSolicitacaoLocal({
   // ====================================================
 
   function salvarEdicao() {
+
     if (
-      !USAR_MOCK ||
       !podeEditar ||
       !dadosEdicao
     ) {
+      return;
+    }
+
+    if (!validarPermissao()) {
       return;
     }
 
@@ -877,6 +784,7 @@ function DetalhesSolicitacaoLocal({
   // ====================================================
 
   function descartarEdicao() {
+
     setDadosEdicao(null);
 
     limparMensagens();
@@ -887,10 +795,12 @@ function DetalhesSolicitacaoLocal({
   // ====================================================
 
   function abrirSelecaoBolsa() {
-    if (
-      !USAR_MOCK ||
-      !podeVincular
-    ) {
+
+    if (!podeVincular) {
+      return;
+    }
+
+    if (!validarPermissao()) {
       return;
     }
 
@@ -906,6 +816,7 @@ function DetalhesSolicitacaoLocal({
   // ====================================================
 
   function fecharSelecaoBolsa() {
+
     setSelecionandoBolsa(false);
 
     setBolsaSelecionada("");
@@ -915,21 +826,18 @@ function DetalhesSolicitacaoLocal({
 
   // ====================================================
   // CONFIRMAR VÍNCULO
-  //
-  // A camada de dados verifica novamente:
-  //
-  // - Tipo sanguíneo.
-  // - Validade.
-  // - Disponibilidade.
-  // - Reservas existentes.
-  // - Transações pendentes.
   // ====================================================
 
   function confirmarVinculo() {
+
     if (
-      !USAR_MOCK ||
-      !podeVincular
+      !podeVincular ||
+      !selecionandoBolsa
     ) {
+      return;
+    }
+
+    if (!validarPermissao()) {
       return;
     }
 
@@ -954,6 +862,7 @@ function DetalhesSolicitacaoLocal({
         "Bolsa vinculada com sucesso."
       )
     ) {
+
       setSelecionandoBolsa(false);
 
       setBolsaSelecionada("");
@@ -962,15 +871,15 @@ function DetalhesSolicitacaoLocal({
 
   // ====================================================
   // REMOVER VÍNCULO
-  //
-  // A remoção libera a reserva da bolsa.
   // ====================================================
 
   function removerVinculo() {
-    if (
-      !USAR_MOCK ||
-      !podeRemover
-    ) {
+
+    if (!podeRemover) {
+      return;
+    }
+
+    if (!validarPermissao()) {
       return;
     }
 
@@ -998,17 +907,15 @@ function DetalhesSolicitacaoLocal({
 
   // ====================================================
   // APROVAR SOLICITAÇÃO
-  //
-  // A aprovação exige uma bolsa vinculada.
-  //
-  // Não registra a saída física do estoque.
   // ====================================================
 
   function confirmarAprovacao() {
-    if (
-      !USAR_MOCK ||
-      !podeAprovar
-    ) {
+
+    if (!podeAprovar) {
+      return;
+    }
+
+    if (!validarPermissao()) {
       return;
     }
 
@@ -1033,6 +940,7 @@ function DetalhesSolicitacaoLocal({
         "Solicitação aprovada com sucesso."
       )
     ) {
+
       setDadosEdicao(null);
 
       setSelecionandoBolsa(false);
@@ -1043,17 +951,15 @@ function DetalhesSolicitacaoLocal({
 
   // ====================================================
   // CANCELAR SOLICITAÇÃO
-  //
-  // Libera a bolsa reservada.
-  //
-  // Preserva o registro da solicitação.
   // ====================================================
 
   function confirmarCancelamento() {
-    if (
-      !USAR_MOCK ||
-      !podeCancelar
-    ) {
+
+    if (!podeCancelar) {
+      return;
+    }
+
+    if (!validarPermissao()) {
       return;
     }
 
@@ -1077,6 +983,7 @@ function DetalhesSolicitacaoLocal({
         "Solicitação cancelada com sucesso."
       )
     ) {
+
       setDadosEdicao(null);
 
       setSelecionandoBolsa(false);
@@ -1092,9 +999,7 @@ function DetalhesSolicitacaoLocal({
   return (
     <div className="flex min-h-screen bg-cinza-azulado">
 
-      {/* ==============================================
-          SIDEBAR COMPARTILHADA
-          ============================================== */}
+      {/* SIDEBAR COMPARTILHADA */}
 
       <Sidebar
         itens={MENU_ESTOQUE}
@@ -1180,14 +1085,12 @@ function DetalhesSolicitacaoLocal({
                     setDadosEdicao(
                       (dados) =>
                         dados
-
                           ? {
                               ...dados,
 
                               hospital:
                                 evento.target.value,
                             }
-
                           : dados
                     )
                   }
@@ -1243,14 +1146,12 @@ function DetalhesSolicitacaoLocal({
                     setDadosEdicao(
                       (dados) =>
                         dados
-
                           ? {
                               ...dados,
 
                               profissional:
                                 evento.target.value,
                             }
-
                           : dados
                     )
                   }
@@ -1291,7 +1192,6 @@ function DetalhesSolicitacaoLocal({
                     setDadosEdicao(
                       (dados) =>
                         dados
-
                           ? {
                               ...dados,
 
@@ -1299,7 +1199,6 @@ function DetalhesSolicitacaoLocal({
                                 evento.target
                                   .value as TipoSanguineo,
                             }
-
                           : dados
                     )
                   }
@@ -1620,7 +1519,8 @@ function DetalhesSolicitacaoLocal({
                       disabled={
                         !bolsasDisponiveis.some(
                           (bolsa) =>
-                            bolsa.id === bolsaSelecionada
+                            bolsa.id ===
+                            bolsaSelecionada
                         )
                       }
                       onClick={confirmarVinculo}
@@ -1656,9 +1556,11 @@ function DetalhesSolicitacaoLocal({
                     <tr className="h-20 text-preto">
 
                       <td className="px-4 font-medium">
+
                         {formatarData(
                           solicitacao.data
                         )}
+
                       </td>
 
                       <td className="px-4 font-medium">
@@ -1756,15 +1658,7 @@ function DetalhesSolicitacaoLocal({
 
                       <td className="px-4">
 
-                        {somenteConsulta ? (
-
-                          <span className="inline-block rounded-full bg-[#D1E1F1] px-4 py-2 text-xs font-semibold text-azul-1">
-
-                            Vinculada
-
-                          </span>
-
-                        ) : bolsaVinculada ? (
+                        {bolsaVinculada ? (
 
                           <span className="inline-block rounded-full bg-[#D1E1F1] px-4 py-2 text-xs font-semibold text-azul-1">
 
@@ -1890,7 +1784,7 @@ function DetalhesSolicitacaoLocal({
 
           <p
             role="status"
-            className="mx-2 mt-6 rounded-md bg-card px-4 py-3 font-medium text-azul-1"
+            className="mx-2 mt-6 rounded-md bg-[#D0EEE8] px-4 py-3 font-medium text-azul-1"
           >
 
             {mensagem}
@@ -1936,7 +1830,7 @@ function DetalhesSolicitacaoLocal({
                   variante="secundario"
                   tamanho="sm"
                   disabled={
-                    somenteConsulta ||
+                    !podeEditar ||
                     selecionandoBolsa
                   }
                   onClick={
@@ -2001,6 +1895,19 @@ function DetalhesSolicitacaoLocal({
 
         </div>
 
+        {/* INFORMAÇÃO GERAL DO AMBIENTE */}
+
+        {!USAR_MOCK && (
+
+          <footer className="mt-10 px-2 text-xs text-gray-600">
+
+            Ambiente acadêmico — dados de exemplo.
+            Não destinado ao uso clínico.
+
+          </footer>
+
+        )}
+
       </main>
 
     </div>
@@ -2009,15 +1916,10 @@ function DetalhesSolicitacaoLocal({
 
 // ======================================================
 // CONSULTA INDISPONÍVEL
-//
-// Preserva o layout quando não há uma fonte
-// de dados disponível.
-//
-// Não realiza requisições para endpoints
-// que ainda não estão integrados.
 // ======================================================
 
 function DetalhesSolicitacaoApi() {
+
   const router = useRouter();
 
   const {
@@ -2031,6 +1933,7 @@ function DetalhesSolicitacaoApi() {
   // ====================================================
 
   useEffect(() => {
+
     if (
       noNavegador &&
       !possuiSessao
@@ -2039,6 +1942,7 @@ function DetalhesSolicitacaoApi() {
         "/admin/login"
       );
     }
+
   }, [
     noNavegador,
     possuiSessao,
@@ -2250,13 +2154,11 @@ function DetalhesSolicitacaoApi() {
 }
 
 // ======================================================
-// PREPARAR PARÂMETROS RECEBIDOS PELA URL
-//
-// A propriedade key reinicia os estados quando
-// o identificador ou a origem são alterados.
+// RECUPERAR PARÂMETROS DA URL
 // ======================================================
 
 function DetalhesSolicitacaoComParametros() {
+
   const parametros =
     useSearchParams();
 
@@ -2266,11 +2168,8 @@ function DetalhesSolicitacaoComParametros() {
   const origem =
     parametros.get("origem") ?? "";
 
-  const origemDemonstrativa =
-    origem === "demonstracao";
-
   // ====================================================
-  // LOCALHOST
+  // CONSULTA LOCAL
   // ====================================================
 
   if (USAR_MOCK) {
@@ -2283,24 +2182,23 @@ function DetalhesSolicitacaoComParametros() {
   }
 
   // ====================================================
-  // CONSULTA DA BASE COMPLEMENTAR
+  // CONSULTA COMPLEMENTAR
   // ====================================================
 
   if (
-    USAR_DEMONSTRACAO &&
-    origemDemonstrativa
+    USAR_SOLICITACOES_ACADEMICAS &&
+    origem === "demonstracao"
   ) {
     return (
       <DetalhesSolicitacaoLocal
         key={`${origem}:${id}`}
         id={id}
-        origemDemonstrativa
       />
     );
   }
 
   // ====================================================
-  // CONSULTA SEM INTEGRAÇÃO DISPONÍVEL
+  // CONSULTA INDISPONÍVEL
   // ====================================================
 
   return (
@@ -2311,7 +2209,7 @@ function DetalhesSolicitacaoComParametros() {
 }
 
 // ======================================================
-// SUSPENSE NECESSÁRIO PARA EXPORTAÇÃO ESTÁTICA
+// EXPORTAÇÃO DA PÁGINA
 // ======================================================
 
 export default function DetalhesSolicitacaoPage() {
