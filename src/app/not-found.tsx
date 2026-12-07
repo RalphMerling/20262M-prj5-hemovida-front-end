@@ -1,5 +1,5 @@
-import Link from "next/link";
 import { GotaCarregando } from "@/components/ui/GotaCarregando";
+import { HOME_PUBLICA } from "@/lib/rotas";
 
 // Página 404: aparece quando o endereço não existe.
 export default function PaginaNaoEncontrada() {
@@ -11,12 +11,12 @@ export default function PaginaNaoEncontrada() {
         <h1 className="font-titulo text-2xl text-preto">Página não encontrada</h1>
         <p className="mt-2 max-w-md text-preto/70">O endereço que você tentou abrir não existe ou mudou de lugar.</p>
       </div>
-      <Link
-        href="/"
+      <a
+        href={HOME_PUBLICA}
         className="rounded-full bg-vermelho-1 px-8 py-3 font-semibold text-branco transition hover:bg-vermelho-2"
       >
         Voltar para o início
-      </Link>
+      </a>
     </main>
   );
 }
