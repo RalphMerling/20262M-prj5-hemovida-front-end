@@ -20,26 +20,31 @@ import {
 
 // ======================================================
 // MS2 - ESTOQUE
-// Componentes compartilhados da Bia
+// COMPONENTES COMPARTILHADOS
 // ======================================================
 
 import { MENU_ESTOQUE } from "@/auth/menus";
-import { lerSessao, CARGO_POR_PERFIL } from "@/auth/sessao";
+
+import {
+  lerSessao,
+  CARGO_POR_PERFIL,
+} from "@/auth/sessao";
+
 import { Sidebar } from "@/components/layout/Sidebar";
-import { Button, ButtonLink } from "@/components/ui/Button";
+
+import {
+  Button,
+  ButtonLink,
+} from "@/components/ui/Button";
 
 // ======================================================
-// Configuração compartilhada da API
+// CONFIGURAÇÃO E SERVICES DA API
 // ======================================================
 
 import {
   USAR_MOCK,
   ErroDeApi,
 } from "@/services/api";
-
-// ======================================================
-// Serviços de estoque
-// ======================================================
 
 import {
   consultarEstoqueApi,
@@ -48,16 +53,12 @@ import {
   type TransacaoApi,
 } from "@/services/estoqueService";
 
-// ======================================================
-// Serviços de transações
-// ======================================================
-
 import {
   consultarTransacoesApi,
 } from "@/services/transacoesService";
 
 // ======================================================
-// Base compartilhada de bolsas simuladas
+// BASE COMPARTILHADA DE BOLSAS
 // ======================================================
 
 import {
@@ -69,7 +70,7 @@ import {
 } from "@/data/estoque/bolsas";
 
 // ======================================================
-// Base compartilhada de transações simuladas
+// BASE COMPARTILHADA DE TRANSAÇÕES
 // ======================================================
 
 import {
@@ -80,6 +81,39 @@ import {
   EVENTO_TRANSACOES_ALTERADAS,
   type Transacao,
 } from "@/data/estoque/transacoes";
+
+// ======================================================
+// BASE COMPLEMENTAR DO MS2
+// ======================================================
+
+import {
+  USAR_DADOS_DEMONSTRACAO_MS2,
+  obterBaseDemonstracao,
+} from "@/data/estoque/demonstracao";
+
+// ======================================================
+// CONFIGURAÇÃO INTERNA DO DASHBOARD
+//
+// Mantém a configuração global da API.
+//
+// O ambiente local continua utilizando a base mock.
+//
+// No ambiente Senac, as consultas da API permanecem
+// habilitadas.
+//
+// A base complementar não realiza gravações no banco.
+//
+// Nenhuma configuração dos demais microsserviços
+// é modificada.
+// ======================================================
+
+const USAR_DEMONSTRACAO =
+  !USAR_MOCK &&
+  USAR_DADOS_DEMONSTRACAO_MS2;
+
+const POSSUI_BASE_COMPLEMENTAR =
+  USAR_MOCK ||
+  USAR_DEMONSTRACAO;
 
 // ======================================================
 // TIPOS UTILIZADOS PELO DASHBOARD
@@ -141,12 +175,15 @@ function obterSnapshotServidor() {
 }
 
 // ======================================================
-// MONITORAR ALTERAÇÕES NAS TRANSAÇÕES SIMULADAS
+// MONITORAR ALTERAÇÕES DO MOCK LOCAL
 //
-// Utilizado exclusivamente no modo mock.
+// As alterações realizadas no ambiente local
+// são recuperadas automaticamente.
 // ======================================================
 
-function inscreverTransacoes(atualizar: () => void) {
+function inscreverTransacoes(
+  atualizar: () => void
+) {
   if (!USAR_MOCK) {
     return () => {};
   }
@@ -165,9 +202,9 @@ function inscreverTransacoes(atualizar: () => void) {
 }
 
 // ======================================================
-// ÍCONE DE GOTA
+// ÍCONE ORIGINAL DE GOTA
 //
-// Preserva o ícone utilizado no Dashboard original.
+// Preserva o ícone definido no Figma.
 // ======================================================
 
 function IconeGota({
@@ -188,9 +225,11 @@ function IconeGota({
       className="text-vermelho-1"
       aria-hidden="true"
     >
+
       <path d="M12 2C9 6.5 5 10.5 5 15a7 7 0 0 0 14 0c0-4.5-4-8.5-7-13Z" />
 
       <path d="M9 18c.8 1 1.8 1.5 3 1.5" />
+
     </svg>
   );
 }
@@ -208,7 +247,9 @@ function IconeDoIndicador({
 }) {
   switch (icone) {
     case "gota":
-      return <IconeGota tamanho={30} />;
+      return (
+        <IconeGota tamanho={30} />
+      );
 
     case "transacoes":
       return (
@@ -240,11 +281,9 @@ function IconeDoIndicador({
 }
 
 // ======================================================
-// CARTÃO DE INDICADOR DO DASHBOARD
+// CARTÃO DE INDICADOR
 //
-// Utilizado nos dois modos de funcionamento.
-//
-// Mantém:
+// Preserva:
 // - Ícone;
 // - Título;
 // - Valor;
@@ -252,9 +291,6 @@ function IconeDoIndicador({
 // - Cores;
 // - Dimensões;
 // - Posicionamento.
-//
-// Quando a consulta não estiver disponível,
-// o botão permanece visível e desabilitado.
 // ======================================================
 
 function CartaoIndicador({
@@ -285,7 +321,9 @@ function CartaoIndicador({
       {/* TÍTULO */}
 
       <h2 className="min-h-12 text-sm font-semibold text-preto">
+
         {indicador.titulo}
+
       </h2>
 
       {/* VALOR E BOTÃO CONSULTAR */}
@@ -295,53 +333,56 @@ function CartaoIndicador({
         <p className="text-4xl font-bold text-vermelho-1">
 
           {dadosCarregados
+
             ? indicador.valor
+
             : "—"}
 
         </p>
 
         {/* CONSULTA DISPONÍVEL */}
 
-        {consultaDisponivel && indicador.href ? (
+        {consultaDisponivel &&
+          indicador.href ? (
 
-          <ButtonLink
-            href={indicador.href}
-            variante="voltar"
-            tamanho="sm"
-            className="gap-2"
-          >
+            <ButtonLink
+              href={indicador.href}
+              variante="voltar"
+              tamanho="sm"
+              className="gap-2"
+            >
 
-            <Search
-              size={15}
-              aria-hidden="true"
-            />
+              <Search
+                size={15}
+                aria-hidden="true"
+              />
 
-            Consultar
+              Consultar
 
-          </ButtonLink>
+            </ButtonLink>
 
-        ) : (
+          ) : (
 
-          /* CONSULTA INDISPONÍVEL */
+            /* CONSULTA INDISPONÍVEL */
 
-          <Button
-            type="button"
-            variante="voltar"
-            tamanho="sm"
-            disabled
-            className="gap-2"
-          >
+            <Button
+              type="button"
+              variante="voltar"
+              tamanho="sm"
+              disabled
+              className="gap-2"
+            >
 
-            <Search
-              size={15}
-              aria-hidden="true"
-            />
+              <Search
+                size={15}
+                aria-hidden="true"
+              />
 
-            Consultar
+              Consultar
 
-          </Button>
+            </Button>
 
-        )}
+          )}
 
       </div>
 
@@ -350,25 +391,7 @@ function CartaoIndicador({
 }
 
 // ======================================================
-// MS2 - ESTOQUE
-// DASHBOARD
-//
-// MODO MOCK:
-// Utiliza a base compartilhada simulada.
-//
-// MODO REAL:
-// Consulta automaticamente estoque e transações.
-//
-// O layout permanece igual nos dois modos.
-//
-// Informações indisponíveis são representadas
-// pelo símbolo "—".
-//
-// Nenhum dado fictício é utilizado como alternativa
-// a informações indisponíveis no servidor.
-//
-// Toda a comunicação acontece de forma transparente
-// para o usuário.
+// DASHBOARD DO MS2 ESTOQUE
 // ======================================================
 
 export default function EstoquePage() {
@@ -377,45 +400,52 @@ export default function EstoquePage() {
   // NAVEGAÇÃO
   // ====================================================
 
-  const router = useRouter();
+  const router =
+    useRouter();
 
   // ====================================================
-  // RECUPERAR USUÁRIO AUTENTICADO
+  // USUÁRIO AUTENTICADO
   // ====================================================
 
-  const noNavegador = useSyncExternalStore(
-    inscreverNavegador,
-    estaNoNavegador,
-    estaNoServidor
-  );
+  const noNavegador =
+    useSyncExternalStore(
+      inscreverNavegador,
+      estaNoNavegador,
+      estaNoServidor
+    );
 
-  const sessao = noNavegador
-    ? lerSessao()
-    : null;
+  const sessao =
+    noNavegador
+
+      ? lerSessao()
+
+      : null;
 
   const possuiSessao =
-    Boolean(sessao?.token);
+    Boolean(
+      sessao?.token
+    );
 
   // ====================================================
   // DADOS DA SIDEBAR COMPARTILHADA
   // ====================================================
 
   const usuarioEstoque = {
-    nome: sessao?.nome ?? "",
+    nome:
+      sessao?.nome ?? "",
 
-    cargo: sessao
-      ? CARGO_POR_PERFIL[sessao.perfil]
-      : "",
+    cargo:
+      sessao
+
+        ? CARGO_POR_PERFIL[
+            sessao.perfil
+          ]
+
+        : "",
   };
 
   // ====================================================
-  // REDIRECIONAMENTO AUTOMÁTICO PARA LOGIN
-  //
-  // Ambiente local:
-  // /admin/login
-  //
-  // Ambiente Senac:
-  // /hemovida/admin/login
+  // PROTEGER O ACESSO NO AMBIENTE SENAC
   //
   // O Next.js aplica automaticamente o basePath.
   // ====================================================
@@ -426,7 +456,9 @@ export default function EstoquePage() {
       noNavegador &&
       !possuiSessao
     ) {
-      router.replace("/admin/login");
+      router.replace(
+        "/admin/login"
+      );
     }
 
   }, [
@@ -436,34 +468,41 @@ export default function EstoquePage() {
   ]);
 
   // ====================================================
-  // DATA DE REFERÊNCIA DA SIMULAÇÃO
+  // DATA DE REFERÊNCIA
+  //
+  // Obtida diretamente no navegador.
+  //
+  // Evita utilizar a data do build estático.
   // ====================================================
 
-  const dataReferencia = useSyncExternalStore(
-    inscreverNavegador,
-    obterDataHoje,
-    obterSnapshotServidor
-  );
+  const dataReferencia =
+    useSyncExternalStore(
+      inscreverNavegador,
+      obterDataHoje,
+      obterSnapshotServidor
+    );
 
   // ====================================================
-  // ESTADO DA CONSULTA REAL
+  // ESTADO DOS DADOS DA API
   // ====================================================
 
-  const [estadoApi, setEstadoApi] =
-    useState<EstadoDashboardApi>({
-      status: "carregando",
-    });
+  const [
+    estadoApi,
+    setEstadoApi,
+  ] = useState<EstadoDashboardApi>({
+    status: "carregando",
+  });
 
   // ====================================================
-  // CONSULTAR AUTOMATICAMENTE AS APIS REAIS
+  // CONSULTAR AUTOMATICAMENTE AS APIs
   //
   // GET /estoque
   // GET /transacoes
   //
-  // O serviço compartilhado api.ts adiciona
-  // automaticamente o token JWT da sessão.
+  // As requisições são executadas em paralelo.
   //
-  // Nenhum botão de atualização manual é necessário.
+  // Utiliza a autenticação JWT definida no
+  // serviço compartilhado api.ts.
   // ====================================================
 
   useEffect(() => {
@@ -475,25 +514,39 @@ export default function EstoquePage() {
       return;
     }
 
-    let consultaAtiva = true;
+    let consultaAtiva =
+      true;
 
     async function carregarDadosApi() {
       try {
-        const [estoque, transacoes] =
-          await Promise.all([
-            consultarEstoqueApi(),
-            consultarTransacoesApi(),
-          ]);
+
+        // ==============================================
+        // EXECUTAR CONSULTAS REAIS
+        // ==============================================
+
+        const [
+          estoque,
+          transacoes,
+        ] = await Promise.all([
+          consultarEstoqueApi(),
+
+          consultarTransacoesApi(),
+        ]);
 
         if (!consultaAtiva) {
           return;
         }
+
+        // ==============================================
+        // ARMAZENAR RESULTADO DAS CONSULTAS
+        // ==============================================
 
         setEstadoApi({
           status: "sucesso",
 
           dados: {
             estoque,
+
             transacoes,
           },
         });
@@ -504,18 +557,24 @@ export default function EstoquePage() {
           return;
         }
 
+        // ==============================================
         // SESSÃO EXPIRADA OU INVÁLIDA
+        // ==============================================
 
         if (
           erro instanceof ErroDeApi &&
           erro.status === 401
         ) {
-          router.replace("/admin/login");
+          router.replace(
+            "/admin/login"
+          );
 
           return;
         }
 
+        // ==============================================
         // ACESSO NÃO PERMITIDO
+        // ==============================================
 
         if (
           erro instanceof ErroDeApi &&
@@ -531,7 +590,9 @@ export default function EstoquePage() {
           return;
         }
 
+        // ==============================================
         // FALHA NA CONSULTA
+        // ==============================================
 
         setEstadoApi({
           status: "erro",
@@ -555,184 +616,377 @@ export default function EstoquePage() {
   ]);
 
   // ====================================================
-  // OBTER ESTOQUE SIMULADO
-  //
-  // Não consulta a base simulada no modo real.
+  // OBTER BOLSAS DO MOCK LOCAL
   // ====================================================
 
-  const obterSnapshotBolsas = useCallback(() => {
-    if (!USAR_MOCK || !dataReferencia) {
-      return "";
-    }
+  const obterSnapshotBolsas =
+    useCallback(() => {
+      if (
+        !USAR_MOCK ||
+        !dataReferencia
+      ) {
+        return "";
+      }
 
-    return JSON.stringify(
-      obterEstoqueAtualizado(dataReferencia)
+      return JSON.stringify(
+        obterEstoqueAtualizado(
+          dataReferencia
+        )
+      );
+
+    }, [
+      dataReferencia,
+    ]);
+
+  // ====================================================
+  // MONITORAR ALTERAÇÕES NAS BOLSAS
+  // ====================================================
+
+  const snapshotBolsas =
+    useSyncExternalStore(
+      inscreverTransacoes,
+      obterSnapshotBolsas,
+      obterSnapshotServidor
     );
 
-  }, [dataReferencia]);
-
-  const snapshotBolsas = useSyncExternalStore(
-    inscreverTransacoes,
-    obterSnapshotBolsas,
-    obterSnapshotServidor
-  );
-
   // ====================================================
-  // CONVERTER SNAPSHOT DAS BOLSAS SIMULADAS
+  // CONVERTER SNAPSHOT DAS BOLSAS
   // ====================================================
 
-  const bolsas = useMemo<Bolsa[]>(() => {
-    if (!USAR_MOCK || !snapshotBolsas) {
-      return [];
-    }
+  const bolsasMock =
+    useMemo<Bolsa[]>(() => {
+      if (
+        !USAR_MOCK ||
+        !snapshotBolsas
+      ) {
+        return [];
+      }
 
-    return JSON.parse(
-      snapshotBolsas
-    ) as Bolsa[];
+      return JSON.parse(
+        snapshotBolsas
+      ) as Bolsa[];
 
-  }, [snapshotBolsas]);
+    }, [
+      snapshotBolsas,
+    ]);
 
   // ====================================================
-  // CALCULAR RESUMO DO ESTOQUE SIMULADO
+  // OBTER TRANSAÇÕES DO MOCK LOCAL
   // ====================================================
 
-  const resumoEstoque = useMemo(
-    () => calcularResumoEstoque(bolsas),
+  const obterSnapshotTransacoes =
+    useCallback(() => {
+      if (
+        !USAR_MOCK ||
+        !dataReferencia
+      ) {
+        return "";
+      }
 
-    [bolsas]
-  );
+      return JSON.stringify(
+        obterTransacoes(
+          dataReferencia
+        )
+      );
+
+    }, [
+      dataReferencia,
+    ]);
+
+  // ====================================================
+  // MONITORAR ALTERAÇÕES NAS TRANSAÇÕES
+  // ====================================================
+
+  const snapshotTransacoes =
+    useSyncExternalStore(
+      inscreverTransacoes,
+      obterSnapshotTransacoes,
+      obterSnapshotServidor
+    );
+
+  // ====================================================
+  // CONVERTER SNAPSHOT DAS TRANSAÇÕES
+  // ====================================================
+
+  const transacoesMock =
+    useMemo<Transacao[]>(() => {
+      if (
+        !USAR_MOCK ||
+        !snapshotTransacoes
+      ) {
+        return [];
+      }
+
+      return JSON.parse(
+        snapshotTransacoes
+      ) as Transacao[];
+
+    }, [
+      snapshotTransacoes,
+    ]);
+
+  // ====================================================
+  // OBTER BASE COMPLEMENTAR CENTRALIZADA
+  //
+  // Utiliza a mesma base compartilhada com
+  // as demais telas do MS2 Estoque.
+  //
+  // Não utiliza o sessionStorage do mock local.
+  //
+  // Não modifica os registros retornados pela API.
+  // ====================================================
+
+  const baseDemonstracao =
+    useMemo(() => {
+      if (
+        !USAR_DEMONSTRACAO ||
+        !dataReferencia ||
+        !possuiSessao
+      ) {
+        return null;
+      }
+
+      return obterBaseDemonstracao(
+        dataReferencia
+      );
+
+    }, [
+      dataReferencia,
+      possuiSessao,
+    ]);
+
+  // ====================================================
+  // SELECIONAR BASE DE BOLSAS
+  //
+  // Mantém referências estáveis para os hooks.
+  // ====================================================
+
+  const bolsas =
+    useMemo<Bolsa[]>(
+      () =>
+        USAR_MOCK
+
+          ? bolsasMock
+
+          : baseDemonstracao?.bolsas ?? [],
+
+      [
+        bolsasMock,
+        baseDemonstracao,
+      ]
+    );
+
+  // ====================================================
+  // SELECIONAR BASE DE TRANSAÇÕES
+  // ====================================================
+
+  const transacoes =
+    useMemo<Transacao[]>(
+      () =>
+        USAR_MOCK
+
+          ? transacoesMock
+
+          : baseDemonstracao?.transacoes ?? [],
+
+      [
+        transacoesMock,
+        baseDemonstracao,
+      ]
+    );
+
+  // ====================================================
+  // CALCULAR RESUMO DO ESTOQUE
+  // ====================================================
+
+  const resumoEstoque =
+    useMemo(
+      () =>
+        calcularResumoEstoque(
+          bolsas
+        ),
+
+      [
+        bolsas,
+      ]
+    );
 
   // ====================================================
   // CALCULAR DISTRIBUIÇÃO POR TIPO SANGUÍNEO
   // ====================================================
 
-  const tiposSanguineos = useMemo(
-    () => calcularEstoquePorTipo(bolsas),
+  const tiposSanguineos =
+    useMemo(
+      () =>
+        calcularEstoquePorTipo(
+          bolsas
+        ),
 
-    [bolsas]
-  );
-
-  // ====================================================
-  // OBTER TRANSAÇÕES SIMULADAS
-  // ====================================================
-
-  const obterSnapshotTransacoes = useCallback(() => {
-    if (!USAR_MOCK || !dataReferencia) {
-      return "";
-    }
-
-    return JSON.stringify(
-      obterTransacoes(dataReferencia)
+      [
+        bolsas,
+      ]
     );
 
-  }, [dataReferencia]);
-
-  const snapshotTransacoes = useSyncExternalStore(
-    inscreverTransacoes,
-    obterSnapshotTransacoes,
-    obterSnapshotServidor
-  );
-
   // ====================================================
-  // CONVERTER SNAPSHOT DAS TRANSAÇÕES SIMULADAS
-  // ====================================================
-
-  const transacoes = useMemo<Transacao[]>(() => {
-    if (!USAR_MOCK || !snapshotTransacoes) {
-      return [];
-    }
-
-    return JSON.parse(
-      snapshotTransacoes
-    ) as Transacao[];
-
-  }, [snapshotTransacoes]);
-
-  // ====================================================
-  // CALCULAR TRANSAÇÕES DO DIA - MODO MOCK
-  // ====================================================
-
-  const transacoesHoje = useMemo(() => {
-    if (!dataReferencia) {
-      return 0;
-    }
-
-    return consultarTransacoesHoje(
-      transacoes,
-      dataReferencia
-    ).length;
-
-  }, [
-    transacoes,
-    dataReferencia,
-  ]);
-
-  // ====================================================
-  // CALCULAR DOADORES DO MÊS - MODO MOCK
-  // ====================================================
-
-  const doadoresNoMes = useMemo(() => {
-    if (!dataReferencia) {
-      return 0;
-    }
-
-    return calcularDoadoresDoMes(
-      transacoes,
-      dataReferencia
-    );
-
-  }, [
-    transacoes,
-    dataReferencia,
-  ]);
-
-  // ====================================================
-  // VERIFICAR CARREGAMENTO DOS DADOS SIMULADOS
-  // ====================================================
-
-  const dadosMockCarregados = Boolean(
-    dataReferencia &&
-    snapshotBolsas &&
-    snapshotTransacoes
-  );
-
-  // ====================================================
-  // CALCULAR RESUMO DO ESTOQUE REAL
-  // ====================================================
-
-  const resumoEstoqueReal = useMemo(() => {
-    if (estadoApi.status !== "sucesso") {
-      return null;
-    }
-
-    return calcularResumoEstoqueApi(
-      estadoApi.dados.estoque
-    );
-
-  }, [estadoApi]);
-
-  // ====================================================
-  // VERIFICAR CARREGAMENTO DOS DADOS
+  // CALCULAR TRANSAÇÕES DO DIA
   //
-  // Evita apresentar zero durante carregamento
-  // ou quando ocorrer falha na consulta.
+  // Considera os registros que possuem data
+  // de movimentação informada.
   // ====================================================
 
-  const dadosCarregados = USAR_MOCK
-    ? dadosMockCarregados
-    : possuiSessao &&
-      estadoApi.status === "sucesso";
+  const transacoesHoje =
+    useMemo(() => {
+      if (!dataReferencia) {
+        return 0;
+      }
+
+      return consultarTransacoesHoje(
+        transacoes,
+
+        dataReferencia
+      ).length;
+
+    }, [
+      transacoes,
+      dataReferencia,
+    ]);
+
+  // ====================================================
+  // CALCULAR DOADORES DISTINTOS DO MÊS
+  // ====================================================
+
+  const doadoresNoMes =
+    useMemo(() => {
+      if (!dataReferencia) {
+        return 0;
+      }
+
+      return calcularDoadoresDoMes(
+        transacoes,
+
+        dataReferencia
+      );
+
+    }, [
+      transacoes,
+      dataReferencia,
+    ]);
+
+  // ====================================================
+  // CALCULAR INDICADORES DA API
+  //
+  // Considera somente os registros efetivamente
+  // retornados pelo servidor.
+  // ====================================================
+
+  const resumoEstoqueReal =
+    useMemo(() => {
+      if (
+        estadoApi.status !== "sucesso"
+      ) {
+        return null;
+      }
+
+      return calcularResumoEstoqueApi(
+        estadoApi.dados.estoque
+      );
+
+    }, [
+      estadoApi,
+    ]);
+
+  // ====================================================
+  // VERIFICAR CARREGAMENTO DO MOCK LOCAL
+  // ====================================================
+
+  const dadosMockCarregados =
+    Boolean(
+      dataReferencia &&
+
+      snapshotBolsas &&
+
+      snapshotTransacoes
+    );
+
+  // ====================================================
+  // VERIFICAR CARREGAMENTO DA BASE COMPLEMENTAR
+  // ====================================================
+
+  const dadosComplementaresCarregados =
+    USAR_MOCK
+
+      ? dadosMockCarregados
+
+      : Boolean(
+          baseDemonstracao
+        );
+
+  // ====================================================
+  // VERIFICAR CARREGAMENTO DA API
+  // ====================================================
+
+  const dadosApiCarregados =
+    possuiSessao &&
+    estadoApi.status === "sucesso";
+
+  // ====================================================
+  // VERIFICAR CARREGAMENTO GERAL
+  //
+  // Não apresenta os indicadores como confirmados
+  // quando existir falha na consulta da API.
+  // ====================================================
+
+  const dadosCarregados =
+    USAR_MOCK
+
+      ? dadosMockCarregados
+
+      : dadosApiCarregados &&
+        (
+          !USAR_DEMONSTRACAO ||
+
+          dadosComplementaresCarregados
+        );
+
+  // ====================================================
+  // TOTAL DE BOLSAS NO ESTOQUE
+  //
+  // LOCALHOST:
+  // Quantidade calculada da base local.
+  //
+  // SENAC:
+  // Quantidade da base complementar somada aos
+  // registros cadastrados que permanecem no estoque.
+  //
+  // Registros com saída não são contabilizados
+  // como estoque atual.
+  // ====================================================
+
+  const totalBolsas: number | string =
+    USAR_MOCK
+
+      ? resumoEstoque.total
+
+      : resumoEstoqueReal
+
+        ? resumoEstoqueReal.totalEstoqueAtual +
+          (
+            USAR_DEMONSTRACAO
+
+              ? resumoEstoque.total
+
+              : 0
+          )
+
+        : "—";
 
   // ====================================================
   // INDICADORES DO DASHBOARD
   //
-  // Os quatro indicadores originais são mantidos
-  // tanto no modo mock quanto no modo real.
+  // Mantém os quatro cartões originais.
   //
-  // 1. Total de bolsas no estoque
-  // 2. Transações hoje
-  // 3. Doadores no mês
-  // 4. Bolsas em alerta (vencimento)
+  // Os botões Consultar foram habilitados para
+  // as telas que já suportam os respectivos filtros.
   // ====================================================
 
   const indicadores: IndicadorDashboard[] = [
@@ -742,103 +996,113 @@ export default function EstoquePage() {
     // ==================================================
 
     {
-      titulo: "Total de bolsas no estoque",
+      titulo:
+        "Total de bolsas no estoque",
 
-      valor: USAR_MOCK
+      valor:
+        totalBolsas,
 
-        ? resumoEstoque.total
+      icone:
+        "gota",
 
-        : resumoEstoqueReal?.totalEstoqueAtual ?? "—",
+      href:
+        "/admin/estoque/consulta",
 
-      icone: "gota",
-
-      href: "/admin/estoque/consulta",
-
-      disponivel: true,
+      disponivel:
+        true,
     },
 
     // ==================================================
     // 2. TRANSAÇÕES HOJE
-    //
-    // O contrato atual não fornece a data da transação.
-    //
-    // Não utiliza a quantidade total de transações
-    // como substituição do indicador diário.
     // ==================================================
 
     {
-      titulo: "Transações hoje",
+      titulo:
+        "Transações hoje",
 
-      valor: USAR_MOCK
-        ? transacoesHoje
-        : "—",
+      valor:
+        POSSUI_BASE_COMPLEMENTAR
 
-      icone: "transacoes",
+          ? transacoesHoje
 
-      href: "/admin/estoque/transacoes?data=hoje",
+          : "—",
 
-      disponivel: USAR_MOCK,
+      icone:
+        "transacoes",
+
+      href:
+        "/admin/estoque/transacoes?data=hoje",
+
+      disponivel:
+        POSSUI_BASE_COMPLEMENTAR,
     },
 
     // ==================================================
     // 3. DOADORES NO MÊS
-    //
-    // Depende das informações de doação e doadores.
-    //
-    // Não substitui a quantidade de doadores
-    // pela quantidade de bolsas ou transações.
     // ==================================================
 
     {
-      titulo: "Doadores no mês",
+      titulo:
+        "Doadores no mês",
 
-      valor: USAR_MOCK
-        ? doadoresNoMes
-        : "—",
+      valor:
+        POSSUI_BASE_COMPLEMENTAR
 
-      icone: "usuario",
+          ? doadoresNoMes
 
-      href: "/admin/estoque/transacoes?tipo=entrada-doacao&periodo=mes-atual&status=entregue",
+          : "—",
 
-      disponivel: USAR_MOCK,
+      icone:
+        "usuario",
+
+      href:
+        "/admin/estoque/transacoes?tipo=entrada-doacao&periodo=mes-atual&status=entregue",
+
+      disponivel:
+        POSSUI_BASE_COMPLEMENTAR,
     },
 
     // ==================================================
-    // 4. BOLSAS EM ALERTA (VENCIMENTO)
-    //
-    // Depende da data de validade de cada bolsa.
-    //
-    // Não apresenta informações fictícias no
-    // ambiente real.
+    // 4. BOLSAS EM ALERTA
     // ==================================================
 
     {
-      titulo: "Bolsas em alerta (vencimento)",
+      titulo:
+        "Bolsas em alerta (vencimento)",
 
-      valor: USAR_MOCK
-        ? resumoEstoque.aVencer
-        : "—",
+      valor:
+        POSSUI_BASE_COMPLEMENTAR
 
-      icone: "alerta",
+          ? resumoEstoque.aVencer
 
-      href: "/admin/estoque/consulta?status=a-vencer",
+          : "—",
 
-      disponivel: USAR_MOCK,
+      icone:
+        "alerta",
+
+      href:
+        "/admin/estoque/consulta?status=a-vencer",
+
+      disponivel:
+        POSSUI_BASE_COMPLEMENTAR,
     },
 
   ];
 
   // ====================================================
-  // PROTEGER A INTERFACE DURANTE A VERIFICAÇÃO
-  // DA SESSÃO E O REDIRECIONAMENTO.
+  // PROTEGER A INTERFACE
   //
-  // Todos os hooks são executados antes
-  // deste retorno condicional.
+  // Todos os hooks são executados antes deste
+  // retorno condicional.
   // ====================================================
 
   if (
     !USAR_MOCK &&
-    (!noNavegador || !possuiSessao)
+    (
+      !noNavegador ||
+
+      !possuiSessao
+    )
   ) {
     return null;
   }
@@ -846,190 +1110,243 @@ export default function EstoquePage() {
   // ====================================================
   // INTERFACE DO DASHBOARD
   //
-  // Mantém o layout original do Figma.
+  // Preserva o layout original do Figma.
+  //
+  // Mantém os quatro cartões principais e
+  // os oito cartões de tipos sanguíneos.
   // ====================================================
 
   return (
     <div className="flex min-h-screen bg-cinza-azulado">
 
-      {/* ========================================
-          SIDEBAR COMPARTILHADA DA BIA
-          ======================================== */}
+      {/* ==============================================
+          SIDEBAR COMPARTILHADA
+          ============================================== */}
 
       <Sidebar
         itens={MENU_ESTOQUE}
         usuario={usuarioEstoque}
       />
 
-      {/* ========================================
+      {/* ==============================================
           CONTEÚDO PRINCIPAL
-          ======================================== */}
+          ============================================== */}
 
       <main className="min-w-0 flex-1 px-10 py-12">
 
-        {/* ======================================
+        {/* ============================================
             TÍTULO ORIGINAL
-            ====================================== */}
+            ============================================ */}
 
         <h1 className="mb-10 text-2xl font-bold text-azul-1">
+
           Aqui você acompanha o estoque e as transações do sistema
+
         </h1>
 
-        {/* ======================================
-            TRATAMENTO DE ERROS
-
-            Apresenta somente mensagens funcionais.
-
-            Nenhuma informação técnica sobre
-            autenticação, API ou banco de dados.
-            ====================================== */}
+        {/* ============================================
+            MENSAGENS FUNCIONAIS
+            ============================================ */}
 
         {!USAR_MOCK &&
           estadoApi.status === "erro" && (
 
-          <div
-            role="alert"
-            className="mb-8 rounded-md bg-[#F9D4D8] px-5 py-4 text-sm text-red-800"
-          >
-            {estadoApi.mensagem}
-          </div>
+            <div
+              role="alert"
+              className="mb-8 rounded-md bg-[#F9D4D8] px-5 py-4 text-sm text-red-800"
+            >
 
-        )}
+              {estadoApi.mensagem}
 
-        {/* ======================================
-            QUATRO INDICADORES ORIGINAIS
+            </div>
 
-            Mesma estrutura visual nos dois modos.
+          )}
 
-            Durante o carregamento, apresenta "—"
-            e mantém os botões desabilitados.
-            ====================================== */}
+        {/* ============================================
+            QUATRO INDICADORES PRINCIPAIS
+            ============================================ */}
 
         <section
           className="mb-16 grid grid-cols-4 gap-6"
-          aria-busy={!dadosCarregados &&
-            estadoApi.status !== "erro"}
+
+          aria-busy={
+            !dadosCarregados &&
+            estadoApi.status !== "erro"
+          }
         >
 
-          {indicadores.map((indicador) => (
+          {indicadores.map(
+            (indicador) => (
 
-            <CartaoIndicador
-              key={indicador.titulo}
-              indicador={indicador}
-              dadosCarregados={dadosCarregados}
-            />
+              <CartaoIndicador
+                key={indicador.titulo}
 
-          ))}
+                indicador={indicador}
+
+                dadosCarregados={
+                  dadosCarregados
+                }
+              />
+
+            )
+          )}
 
         </section>
 
-        {/* ======================================
+        {/* ============================================
             ESTOQUE POR TIPO SANGUÍNEO
-            ====================================== */}
+            ============================================ */}
 
         <section>
 
           <h2 className="mb-10 text-2xl font-bold text-azul-1">
+
             Estoque por tipo sanguíneo
+
           </h2>
 
-          {/* ====================================
+          {/* ==========================================
               OITO CARTÕES DE TIPOS SANGUÍNEOS
-
-              MODO MOCK:
-              Apresenta os dados simulados.
-
-              MODO REAL:
-              Mantém os oito cartões originais.
-              Apresenta "—" quando não existem
-              informações suficientes.
-
-              Mesmas cores, dimensões,
-              posicionamentos e espaçamentos.
-              ==================================== */}
+              ========================================== */}
 
           <div className="grid grid-cols-4 gap-10">
 
-            {DISTRIBUICAO_ESTOQUE.map(({ tipo }) => {
+            {DISTRIBUICAO_ESTOQUE.map(
+              ({ tipo }) => {
 
-              const item = USAR_MOCK
+                // ======================================
+                // LOCALIZAR TIPO SANGUÍNEO
+                // ======================================
 
-                ? tiposSanguineos.find(
-                    (registro) =>
-                      registro.tipo === tipo
-                  )
+                const item =
+                  POSSUI_BASE_COMPLEMENTAR
 
-                : undefined;
+                    ? tiposSanguineos.find(
+                        (registro) =>
+                          registro.tipo === tipo
+                      )
 
-              const possuiInformacao =
-                USAR_MOCK &&
-                dadosMockCarregados &&
-                item !== undefined;
+                    : undefined;
 
-              const quantidade =
-                possuiInformacao && item
+                // ======================================
+                // VERIFICAR DISPONIBILIDADE
+                // ======================================
 
-                  ? item.quantidade
+                const possuiInformacao =
+                  POSSUI_BASE_COMPLEMENTAR &&
 
-                  : "—";
+                  dadosCarregados &&
 
-              const status =
-                possuiInformacao && item
+                  item !== undefined;
 
-                  ? item.status
+                // ======================================
+                // QUANTIDADE DE BOLSAS
+                // ======================================
 
-                  : "Não disponível";
+                const quantidade =
+                  possuiInformacao &&
+                  item
 
-              const classeStatus =
-                !possuiInformacao
+                    ? item.quantidade
 
-                  ? "bg-gray-100 text-gray-600"
+                    : "—";
 
-                  : item?.status === "Adequado"
+                // ======================================
+                // STATUS DO TIPO SANGUÍNEO
+                // ======================================
 
-                    ? "bg-[#D0EEE8] text-azul-1"
+                const status =
+                  possuiInformacao &&
+                  item
 
-                    : "bg-[#FFF0D4] text-azul-1";
+                    ? item.status
 
-              return (
-                <div
-                  key={tipo}
-                  className="flex min-h-36 flex-col items-center justify-center bg-card p-4"
-                >
+                    : "Não disponível";
 
-                  {/* ÍCONE E TIPO SANGUÍNEO */}
+                // ======================================
+                // CORES DOS STATUS
+                // ======================================
 
-                  <div className="mb-2 flex w-full items-center justify-start gap-3 pl-5">
+                const classeStatus =
+                  !possuiInformacao
 
-                    <IconeGota tamanho={28} />
+                    ? "bg-gray-100 text-gray-600"
 
-                    <span className="text-xl font-bold text-preto">
-                      {tipo}
+                    : item?.status === "Adequado"
+
+                      ? "bg-[#D0EEE8] text-azul-1"
+
+                      : "bg-[#FFF0D4] text-azul-1";
+
+                // ======================================
+                // CARTÃO DO TIPO SANGUÍNEO
+                // ======================================
+
+                return (
+                  <div
+                    key={tipo}
+                    className="flex min-h-36 flex-col items-center justify-center bg-card p-4"
+                  >
+
+                    {/* ÍCONE E TIPO SANGUÍNEO */}
+
+                    <div className="mb-2 flex w-full items-center justify-start gap-3 pl-5">
+
+                      <IconeGota
+                        tamanho={28}
+                      />
+
+                      <span className="text-xl font-bold text-preto">
+
+                        {tipo}
+
+                      </span>
+
+                    </div>
+
+                    {/* QUANTIDADE */}
+
+                    <p className="mb-3 text-xl font-semibold text-preto">
+
+                      {quantidade}
+
+                    </p>
+
+                    {/* STATUS */}
+
+                    <span
+                      className={`w-full rounded-full px-3 py-1 text-center text-sm font-semibold ${classeStatus}`}
+                    >
+
+                      {status}
+
                     </span>
 
                   </div>
-
-                  {/* QUANTIDADE */}
-
-                  <p className="mb-3 text-xl font-semibold text-preto">
-                    {quantidade}
-                  </p>
-
-                  {/* STATUS */}
-
-                  <span
-                    className={`w-full rounded-full px-3 py-1 text-center text-sm font-semibold ${classeStatus}`}
-                  >
-                    {status}
-                  </span>
-
-                </div>
-              );
-            })}
+                );
+              }
+            )}
 
           </div>
 
         </section>
+
+        {/* ============================================
+            IDENTIFICAÇÃO GERAL DO AMBIENTE
+            ============================================ */}
+
+        {USAR_DEMONSTRACAO && (
+
+          <footer className="mt-10 text-xs text-gray-600">
+
+            Ambiente acadêmico — dados de exemplo e cadastrados.
+            O total combina as duas bases; os indicadores de
+            transações do dia, doadores, validade e tipos sanguíneos
+            utilizam dados de exemplo. Não destinado ao uso clínico.
+
+          </footer>
+
+        )}
 
       </main>
 

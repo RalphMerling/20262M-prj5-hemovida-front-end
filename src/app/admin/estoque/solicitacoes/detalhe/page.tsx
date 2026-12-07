@@ -11,6 +11,7 @@ import {
 import {
   Suspense,
   useEffect,
+  useMemo,
   useState,
   useSyncExternalStore,
 } from "react";
@@ -18,7 +19,8 @@ import {
 import { Plus, Trash2 } from "lucide-react";
 
 // ======================================================
-// COMPONENTES COMPARTILHADOS DA BIA
+// MS2 - ESTOQUE
+// COMPONENTES COMPARTILHADOS
 // ======================================================
 
 import { MENU_ESTOQUE } from "@/auth/menus";
@@ -36,7 +38,7 @@ import {
 } from "@/components/ui/Button";
 
 // ======================================================
-// CONFIGURAÇÃO DA API
+// CONFIGURAÇÃO COMPARTILHADA DA API
 // ======================================================
 
 import { USAR_MOCK } from "@/services/api";
@@ -60,6 +62,7 @@ import {
   inscreverSolicitacoes,
   obterSnapshotSolicitacoes,
   obterSnapshotSolicitacoesServidor,
+  criarSolicitacoesSimuladas,
   obterBolsasParaSolicitacao,
   obterBolsaVinculadaSolicitacao,
   atualizarSolicitacao,
@@ -72,6 +75,31 @@ import {
   type DadosEdicaoSolicitacao,
   type ResultadoOperacaoSolicitacao,
 } from "@/data/estoque/solicitacoes";
+
+// ======================================================
+// BASE COMPLEMENTAR DO MS2
+// ======================================================
+
+import {
+  USAR_DADOS_DEMONSTRACAO_MS2,
+  obterBolsasDemonstracao,
+} from "@/data/estoque/demonstracao";
+
+// ======================================================
+// CONFIGURAÇÃO INTERNA
+//
+// Mantém a configuração global da API.
+//
+// As operações locais continuam restritas ao
+// ambiente configurado com USAR_MOCK.
+//
+// Os registros complementares são disponibilizados
+// somente para consulta.
+// ======================================================
+
+const USAR_DEMONSTRACAO =
+  !USAR_MOCK &&
+  USAR_DADOS_DEMONSTRACAO_MS2;
 
 // ======================================================
 // IDENTIFICAÇÃO DO NAVEGADOR
@@ -90,30 +118,63 @@ function estaNoServidor() {
 }
 
 // ======================================================
+// MONITORAR ALTERAÇÕES LOCAIS
+// ======================================================
+
+function inscreverAlteracoesSolicitacoes(
+  atualizar: () => void
+) {
+  if (!USAR_MOCK) {
+    return () => {};
+  }
+
+  return inscreverSolicitacoes(
+    atualizar
+  );
+}
+
+// ======================================================
+// RECUPERAR SNAPSHOT LOCAL
+// ======================================================
+
+function obterSnapshotLocal(): string {
+  if (!USAR_MOCK) {
+    return "[]";
+  }
+
+  return obterSnapshotSolicitacoes();
+}
+
+// ======================================================
 // RECUPERAR USUÁRIO AUTENTICADO
 // ======================================================
 
 function useUsuarioEstoque() {
-  const noNavegador = useSyncExternalStore(
-    inscreverNavegador,
-    estaNoNavegador,
-    estaNoServidor
-  );
+  const noNavegador =
+    useSyncExternalStore(
+      inscreverNavegador,
+      estaNoNavegador,
+      estaNoServidor
+    );
 
-  const sessao = noNavegador
-    ? lerSessao()
-    : null;
+  const sessao =
+    noNavegador
+      ? lerSessao()
+      : null;
 
   return {
     noNavegador,
 
-    possuiSessao: Boolean(sessao?.token),
+    possuiSessao:
+      Boolean(sessao?.token),
 
     usuarioEstoque: {
       nome: sessao?.nome ?? "",
 
       cargo: sessao
-        ? CARGO_POR_PERFIL[sessao.perfil]
+        ? CARGO_POR_PERFIL[
+            sessao.perfil
+          ]
         : "",
     },
   };
@@ -175,6 +236,7 @@ function Campo({
 }) {
   return (
     <div className="min-w-0">
+
       <p className="mb-3 text-xl font-semibold text-preto">
         {titulo}
       </p>
@@ -182,6 +244,7 @@ function Campo({
       <div className="min-h-10 break-words rounded-md border border-gray-300 bg-card px-4 py-2 text-sm font-semibold text-preto">
         {valor}
       </div>
+
     </div>
   );
 }
@@ -211,6 +274,7 @@ const classeBotaoVoltar =
 function TituloPagina() {
   return (
     <div className="flex items-center gap-5">
+
       <Link
         href="/admin/estoque/solicitacoes"
         aria-label="Voltar para Solicitações"
@@ -222,6 +286,7 @@ function TituloPagina() {
       <h1 className="text-2xl font-bold text-azul-1">
         Detalhes da solicitação
       </h1>
+
     </div>
   );
 }
@@ -250,7 +315,9 @@ function BotaoVoltar() {
 function CabecalhoBolsas() {
   return (
     <thead className="bg-[#D1E1F1] text-azul-1">
+
       <tr>
+
         <th className="px-4 py-3">
           ID da bolsa
         </th>
@@ -274,21 +341,23 @@ function CabecalhoBolsas() {
         <th className="px-4 py-3">
           Ação
         </th>
+
       </tr>
+
     </thead>
   );
 }
 
 // ======================================================
 // CABEÇALHO DO HISTÓRICO DE ATENDIMENTO
-//
-// Preserva o layout dos registros entregues.
 // ======================================================
 
 function CabecalhoHistorico() {
   return (
     <thead className="bg-[#D1E1F1] text-azul-1">
+
       <tr>
+
         <th className="px-4 py-3">
           Data
         </th>
@@ -304,47 +373,166 @@ function CabecalhoHistorico() {
         <th className="px-4 py-3">
           Responsável
         </th>
+
       </tr>
+
     </thead>
   );
 }
 
 // ======================================================
-// DETALHES DA SOLICITAÇÃO - MODO MOCK
+// DETALHES DA SOLICITAÇÃO
+//
+// Preserva as regras de negócio do mock local.
+//
+// No ambiente Senac, utiliza a mesma base
+// apresentada na consulta de solicitações.
+//
+// Nenhuma operação de escrita é realizada sobre
+// os registros complementares.
 // ======================================================
 
-function DetalhesSolicitacaoMock({
+function DetalhesSolicitacaoLocal({
   id,
+  origemDemonstrativa = false,
 }: {
   id: string;
+  origemDemonstrativa?: boolean;
 }) {
+
+  // ====================================================
+  // NAVEGAÇÃO
+  // ====================================================
+
+  const router = useRouter();
+
   // ====================================================
   // USUÁRIO AUTENTICADO
   // ====================================================
 
   const {
     noNavegador,
+    possuiSessao,
     usuarioEstoque,
   } = useUsuarioEstoque();
+
+  // ====================================================
+  // PROTEGER ACESSO NO AMBIENTE SENAC
+  // ====================================================
+
+  useEffect(() => {
+    if (
+      !USAR_MOCK &&
+      noNavegador &&
+      !possuiSessao
+    ) {
+      router.replace(
+        "/admin/login"
+      );
+    }
+  }, [
+    noNavegador,
+    possuiSessao,
+    router,
+  ]);
+
+  // ====================================================
+  // IDENTIFICAR MODO DE CONSULTA
+  // ====================================================
+
+  const somenteConsulta =
+    !USAR_MOCK;
+
+  const consultaDemonstracao =
+    USAR_DEMONSTRACAO &&
+    origemDemonstrativa;
 
   // ====================================================
   // MONITORAR SOLICITAÇÕES
   // ====================================================
 
-  const snapshot = useSyncExternalStore(
-    inscreverSolicitacoes,
-    obterSnapshotSolicitacoes,
-    obterSnapshotSolicitacoesServidor
-  );
+  const snapshot =
+    useSyncExternalStore(
+      inscreverAlteracoesSolicitacoes,
+      obterSnapshotLocal,
+      obterSnapshotSolicitacoesServidor
+    );
+
+  // ====================================================
+  // RECUPERAR SOLICITAÇÕES DO MOCK LOCAL
+  // ====================================================
+
+  const solicitacoesMock =
+    useMemo<Solicitacao[]>(() => {
+      if (
+        !USAR_MOCK ||
+        !snapshot
+      ) {
+        return [];
+      }
+
+      return JSON.parse(
+        snapshot
+      ) as Solicitacao[];
+
+    }, [snapshot]);
+
+  // ====================================================
+  // RECUPERAR BASE COMPLEMENTAR
+  //
+  // Utiliza a mesma função da página de listagem.
+  //
+  // Não modifica o sessionStorage nem o banco
+  // de dados.
+  // ====================================================
+
+  const solicitacoesDemonstracao =
+    useMemo<Solicitacao[]>(() => {
+      if (
+        !consultaDemonstracao ||
+        !noNavegador ||
+        !possuiSessao
+      ) {
+        return [];
+      }
+
+      return criarSolicitacoesSimuladas();
+
+    }, [
+      consultaDemonstracao,
+      noNavegador,
+      possuiSessao,
+    ]);
+
+  // ====================================================
+  // SELECIONAR BASE DE SOLICITAÇÕES
+  // ====================================================
 
   const solicitacoes =
-    JSON.parse(snapshot) as Solicitacao[];
+    USAR_MOCK
+
+      ? solicitacoesMock
+
+      : solicitacoesDemonstracao;
+
+  // ====================================================
+  // LOCALIZAR SOLICITAÇÃO
+  // ====================================================
 
   const solicitacao =
-    solicitacoes.find(
-      (item) =>
-        item.id === id.trim().toUpperCase()
-    ) ?? null;
+    useMemo(() => {
+      return (
+        solicitacoes.find(
+          (item) =>
+            item.id ===
+            id.trim().toUpperCase()
+        ) ?? null
+      );
+
+    }, [
+      solicitacoes,
+      id,
+    ]);
 
   // ====================================================
   // ESTADOS DA INTERFACE
@@ -378,10 +566,56 @@ function DetalhesSolicitacaoMock({
   ] = useState("");
 
   // ====================================================
+  // DATA DE REFERÊNCIA
+  // ====================================================
+
+  const dataReferencia =
+    noNavegador
+
+      ? obterDataHoje()
+
+      : "";
+
+  // ====================================================
+  // RECUPERAR BOLSAS DA BASE COMPLEMENTAR
+  // ====================================================
+
+  const bolsasDemonstracao =
+    useMemo(() => {
+      if (
+        !consultaDemonstracao ||
+        !possuiSessao ||
+        !dataReferencia
+      ) {
+        return [];
+      }
+
+      return obterBolsasDemonstracao(
+        dataReferencia
+      );
+
+    }, [
+      consultaDemonstracao,
+      possuiSessao,
+      dataReferencia,
+    ]);
+
+  // ====================================================
   // AGUARDAR CARREGAMENTO DO NAVEGADOR
   // ====================================================
 
   if (!noNavegador) {
+    return null;
+  }
+
+  // ====================================================
+  // PROTEGER INTERFACE NO SENAC
+  // ====================================================
+
+  if (
+    !USAR_MOCK &&
+    !possuiSessao
+  ) {
     return null;
   }
 
@@ -401,13 +635,16 @@ function DetalhesSolicitacaoMock({
         <main className="flex min-w-0 flex-1 flex-col px-12 py-12">
 
           <div className="mb-10">
+
             <TituloPagina />
+
           </div>
 
           <div
             role="alert"
             className="rounded-md bg-[#FFF0D4] px-5 py-4 text-sm text-azul-1"
           >
+
             <p className="font-semibold">
               Solicitação não encontrada.
             </p>
@@ -415,13 +652,17 @@ function DetalhesSolicitacaoMock({
             <p className="mt-2">
               Retorne à consulta de solicitações.
             </p>
+
           </div>
 
           <div className="mt-auto flex justify-end pt-24">
+
             <BotaoVoltar />
+
           </div>
 
         </main>
+
       </div>
     );
   }
@@ -439,8 +680,12 @@ function DetalhesSolicitacaoMock({
   const pendente =
     status === "Pendente";
 
+  const podeEditar =
+    !somenteConsulta &&
+    pendente;
+
   const editando =
-    pendente &&
+    podeEditar &&
     dadosEdicao !== null;
 
   const hospital =
@@ -455,18 +700,32 @@ function DetalhesSolicitacaoMock({
     dadosEdicao?.tipoSanguineo ??
     solicitacao.tipoSanguineo;
 
-  const dataReferencia =
-    obterDataHoje();
-
   // ====================================================
   // BOLSA VINCULADA
+  //
+  // LOCALHOST:
+  // Recupera a bolsa do estoque atualizado.
+  //
+  // SENAC:
+  // Consulta a base complementar.
+  //
+  // Não associa informações fictícias aos
+  // registros persistidos pela API.
   // ====================================================
 
   const bolsaVinculada =
-    obterBolsaVinculadaSolicitacao(
-      idSolicitacao,
-      dataReferencia
-    );
+    USAR_MOCK
+
+      ? obterBolsaVinculadaSolicitacao(
+          idSolicitacao,
+          dataReferencia
+        )
+
+      : bolsasDemonstracao.find(
+          (bolsa) =>
+            bolsa.id ===
+            solicitacao.bolsa
+        ) ?? null;
 
   const possuiVinculo =
     solicitacao.bolsa !== null;
@@ -474,11 +733,12 @@ function DetalhesSolicitacaoMock({
   // ====================================================
   // BOLSAS ELEGÍVEIS PARA VINCULAÇÃO
   //
-  // São recuperadas do estoque atualizado.
-  // Não são criadas bolsas fictícias adicionais.
+  // A seleção permanece habilitada exclusivamente
+  // no ambiente local.
   // ====================================================
 
   const bolsasDisponiveis =
+    USAR_MOCK &&
     selecionandoBolsa &&
     pendente &&
     !editando &&
@@ -491,21 +751,34 @@ function DetalhesSolicitacaoMock({
 
       : [];
 
+  // ====================================================
+  // PERMISSÕES DAS OPERAÇÕES
+  // ====================================================
+
   const podeVincular =
+    !somenteConsulta &&
     pendente &&
     !editando &&
     !possuiVinculo;
 
   const podeRemover =
+    !somenteConsulta &&
     pendente &&
     !editando &&
     possuiVinculo;
 
   const podeAprovar =
+    !somenteConsulta &&
     pendente &&
     !editando &&
     possuiVinculo &&
     bolsaVinculada !== null &&
+    !selecionandoBolsa;
+
+  const podeCancelar =
+    !somenteConsulta &&
+    pendente &&
+    !editando &&
     !selecionandoBolsa;
 
   // ====================================================
@@ -528,12 +801,16 @@ function DetalhesSolicitacaoMock({
     limparMensagens();
 
     if (!resultado.sucesso) {
-      setErro(resultado.erro);
+      setErro(
+        resultado.erro
+      );
 
       return false;
     }
 
-    setMensagem(textoSucesso);
+    setMensagem(
+      textoSucesso
+    );
 
     return true;
   }
@@ -544,7 +821,8 @@ function DetalhesSolicitacaoMock({
 
   function iniciarEdicao() {
     if (
-      !pendente ||
+      !USAR_MOCK ||
+      !podeEditar ||
       !solicitacao ||
       selecionandoBolsa
     ) {
@@ -554,7 +832,8 @@ function DetalhesSolicitacaoMock({
     limparMensagens();
 
     setDadosEdicao({
-      hospital: solicitacao.hospital,
+      hospital:
+        solicitacao.hospital,
 
       profissional:
         solicitacao.profissional,
@@ -570,7 +849,8 @@ function DetalhesSolicitacaoMock({
 
   function salvarEdicao() {
     if (
-      !pendente ||
+      !USAR_MOCK ||
+      !podeEditar ||
       !dadosEdicao
     ) {
       return;
@@ -594,9 +874,6 @@ function DetalhesSolicitacaoMock({
 
   // ====================================================
   // DESCARTAR EDIÇÃO
-  //
-  // Retorna aos últimos dados salvos.
-  // Não restaura os dados originais da simulação.
   // ====================================================
 
   function descartarEdicao() {
@@ -610,13 +887,17 @@ function DetalhesSolicitacaoMock({
   // ====================================================
 
   function abrirSelecaoBolsa() {
-    if (!podeVincular) {
+    if (
+      !USAR_MOCK ||
+      !podeVincular
+    ) {
       return;
     }
 
     limparMensagens();
 
     setBolsaSelecionada("");
+
     setSelecionandoBolsa(true);
   }
 
@@ -626,6 +907,7 @@ function DetalhesSolicitacaoMock({
 
   function fecharSelecaoBolsa() {
     setSelecionandoBolsa(false);
+
     setBolsaSelecionada("");
 
     limparMensagens();
@@ -635,6 +917,7 @@ function DetalhesSolicitacaoMock({
   // CONFIRMAR VÍNCULO
   //
   // A camada de dados verifica novamente:
+  //
   // - Tipo sanguíneo.
   // - Validade.
   // - Disponibilidade.
@@ -643,7 +926,10 @@ function DetalhesSolicitacaoMock({
   // ====================================================
 
   function confirmarVinculo() {
-    if (!podeVincular) {
+    if (
+      !USAR_MOCK ||
+      !podeVincular
+    ) {
       return;
     }
 
@@ -669,6 +955,7 @@ function DetalhesSolicitacaoMock({
       )
     ) {
       setSelecionandoBolsa(false);
+
       setBolsaSelecionada("");
     }
   }
@@ -680,13 +967,19 @@ function DetalhesSolicitacaoMock({
   // ====================================================
 
   function removerVinculo() {
-    if (!podeRemover) {
+    if (
+      !USAR_MOCK ||
+      !podeRemover
+    ) {
       return;
     }
 
-    const confirmar = window.confirm(
-      `Deseja remover o vínculo da bolsa ${solicitacao?.bolsa ?? ""}?`
-    );
+    const confirmar =
+      window.confirm(
+        `Deseja remover o vínculo da bolsa ${
+          solicitacao?.bolsa ?? ""
+        }?`
+      );
 
     if (!confirmar) {
       return;
@@ -707,17 +1000,22 @@ function DetalhesSolicitacaoMock({
   // APROVAR SOLICITAÇÃO
   //
   // A aprovação exige uma bolsa vinculada.
+  //
   // Não registra a saída física do estoque.
   // ====================================================
 
   function confirmarAprovacao() {
-    if (!podeAprovar) {
+    if (
+      !USAR_MOCK ||
+      !podeAprovar
+    ) {
       return;
     }
 
-    const confirmar = window.confirm(
-      `Deseja aprovar a solicitação ${idSolicitacao}?`
-    );
+    const confirmar =
+      window.confirm(
+        `Deseja aprovar a solicitação ${idSolicitacao}?`
+      );
 
     if (!confirmar) {
       return;
@@ -736,7 +1034,9 @@ function DetalhesSolicitacaoMock({
       )
     ) {
       setDadosEdicao(null);
+
       setSelecionandoBolsa(false);
+
       setBolsaSelecionada("");
     }
   }
@@ -745,21 +1045,22 @@ function DetalhesSolicitacaoMock({
   // CANCELAR SOLICITAÇÃO
   //
   // Libera a bolsa reservada.
+  //
   // Preserva o registro da solicitação.
   // ====================================================
 
   function confirmarCancelamento() {
     if (
-      !pendente ||
-      editando ||
-      selecionandoBolsa
+      !USAR_MOCK ||
+      !podeCancelar
     ) {
       return;
     }
 
-    const confirmar = window.confirm(
-      `Deseja cancelar a solicitação ${idSolicitacao}?`
-    );
+    const confirmar =
+      window.confirm(
+        `Deseja cancelar a solicitação ${idSolicitacao}?`
+      );
 
     if (!confirmar) {
       return;
@@ -777,7 +1078,9 @@ function DetalhesSolicitacaoMock({
       )
     ) {
       setDadosEdicao(null);
+
       setSelecionandoBolsa(false);
+
       setBolsaSelecionada("");
     }
   }
@@ -789,7 +1092,9 @@ function DetalhesSolicitacaoMock({
   return (
     <div className="flex min-h-screen bg-cinza-azulado">
 
-      {/* SIDEBAR COMPARTILHADA DA BIA */}
+      {/* ==============================================
+          SIDEBAR COMPARTILHADA
+          ============================================== */}
 
       <Sidebar
         itens={MENU_ESTOQUE}
@@ -798,21 +1103,27 @@ function DetalhesSolicitacaoMock({
 
       <main className="flex min-w-0 flex-1 flex-col px-12 py-12">
 
-        {/* TÍTULO E STATUS */}
+        {/* ============================================
+            TÍTULO E STATUS
+            ============================================ */}
 
         <div className="mb-10 flex items-center justify-between gap-4">
 
           <TituloPagina />
 
           <span
-            className={`shrink-0 rounded-full px-7 py-2 text-sm font-semibold text-azul-1 ${corStatus(status)}`}
+            className={`shrink-0 rounded-full px-7 py-2 text-sm font-semibold text-azul-1 ${corStatus(
+              status
+            )}`}
           >
             {status}
           </span>
 
         </div>
 
-        {/* IDENTIFICAÇÃO DA SOLICITAÇÃO */}
+        {/* ============================================
+            IDENTIFICAÇÃO DA SOLICITAÇÃO
+            ============================================ */}
 
         <section className="mb-12 grid grid-cols-3 gap-x-16 px-2">
 
@@ -823,7 +1134,9 @@ function DetalhesSolicitacaoMock({
 
         </section>
 
-        {/* DADOS DA SOLICITAÇÃO */}
+        {/* ============================================
+            DADOS DA SOLICITAÇÃO
+            ============================================ */}
 
         <section className="grid grid-cols-3 gap-x-16 gap-y-12 px-2">
 
@@ -841,11 +1154,9 @@ function DetalhesSolicitacaoMock({
 
           <Campo
             titulo="Data da solicitação"
-            valor={
-              formatarData(
-                solicitacao.data
-              )
-            }
+            valor={formatarData(
+              solicitacao.data
+            )}
           />
 
           {/* HOSPITAL SOLICITANTE */}
@@ -854,6 +1165,7 @@ function DetalhesSolicitacaoMock({
 
             {editando ? (
               <>
+
                 <label
                   htmlFor="hospital"
                   className={classeLabel}
@@ -868,11 +1180,14 @@ function DetalhesSolicitacaoMock({
                     setDadosEdicao(
                       (dados) =>
                         dados
+
                           ? {
                               ...dados,
+
                               hospital:
                                 evento.target.value,
                             }
+
                           : dados
                     )
                   }
@@ -881,22 +1196,27 @@ function DetalhesSolicitacaoMock({
 
                   {HOSPITAIS_SOLICITACOES.map(
                     (item) => (
+
                       <option
                         key={item}
                         value={item}
                       >
                         {item}
                       </option>
+
                     )
                   )}
 
                 </select>
+
               </>
             ) : (
+
               <Campo
                 titulo="Hospital Solicitante"
                 valor={hospital}
               />
+
             )}
 
           </div>
@@ -907,6 +1227,7 @@ function DetalhesSolicitacaoMock({
 
             {editando ? (
               <>
+
                 <label
                   htmlFor="profissional"
                   className={classeLabel}
@@ -922,22 +1243,28 @@ function DetalhesSolicitacaoMock({
                     setDadosEdicao(
                       (dados) =>
                         dados
+
                           ? {
                               ...dados,
+
                               profissional:
                                 evento.target.value,
                             }
+
                           : dados
                     )
                   }
                   className={classeCampoEdicao}
                 />
+
               </>
             ) : (
+
               <Campo
                 titulo="Profissional Solicitante"
                 valor={profissional}
               />
+
             )}
 
           </div>
@@ -948,6 +1275,7 @@ function DetalhesSolicitacaoMock({
 
             {editando ? (
               <>
+
                 <label
                   htmlFor="tipoSanguineo"
                   className={classeLabel}
@@ -963,6 +1291,7 @@ function DetalhesSolicitacaoMock({
                     setDadosEdicao(
                       (dados) =>
                         dados
+
                           ? {
                               ...dados,
 
@@ -970,6 +1299,7 @@ function DetalhesSolicitacaoMock({
                                 evento.target
                                   .value as TipoSanguineo,
                             }
+
                           : dados
                     )
                   }
@@ -978,29 +1308,36 @@ function DetalhesSolicitacaoMock({
 
                   {TIPOS_SANGUINEOS_SOLICITACOES.map(
                     (tipo) => (
+
                       <option
                         key={tipo}
                         value={tipo}
                       >
                         {tipo}
                       </option>
+
                     )
                   )}
 
                 </select>
 
                 {possuiVinculo && (
+
                   <p className="mt-2 text-xs text-gray-600">
                     Remova o vínculo antes de alterar
                     o tipo sanguíneo.
                   </p>
+
                 )}
+
               </>
             ) : (
+
               <Campo
                 titulo="Tipo sanguíneo"
                 valor={tipoSanguineo}
               />
+
             )}
 
           </div>
@@ -1009,18 +1346,16 @@ function DetalhesSolicitacaoMock({
 
           <Campo
             titulo="Entrada no estoque"
-            valor={
-              formatarData(
-                solicitacao.entradaEstoque
-              )
-            }
+            valor={formatarData(
+              solicitacao.entradaEstoque
+            )}
           />
 
         </section>
 
-        {/* =================================================
+        {/* ============================================
             BOLSAS VINCULADAS
-            ================================================= */}
+            ============================================ */}
 
         <section className="mt-16 px-2">
 
@@ -1030,9 +1365,10 @@ function DetalhesSolicitacaoMock({
               Bolsas vinculadas
             </h2>
 
-            {/* NOVO BOTÃO VINCULAR BOLSA */}
+            {/* BOTÃO VINCULAR BOLSA */}
 
             {pendente && (
+
               <Button
                 type="button"
                 variante="secundario"
@@ -1044,13 +1380,16 @@ function DetalhesSolicitacaoMock({
                 onClick={abrirSelecaoBolsa}
                 className={`${classeBotaoAcao} flex items-center gap-2`}
               >
+
                 <Plus
                   size={18}
                   aria-hidden="true"
                 />
 
                 Vincular bolsa
+
               </Button>
+
             )}
 
           </div>
@@ -1060,207 +1399,247 @@ function DetalhesSolicitacaoMock({
           <p className="mb-5 text-sm font-medium text-gray-600">
 
             {status === "Cancelada"
+
               ? "Solicitação cancelada."
 
               : status === "Entregue"
+
                 ? "Bolsa vinculada ao atendimento da solicitação."
 
                 : possuiVinculo
-                  ? "Bolsa reservada para atendimento da solicitação."
 
-                  : "Vincule uma bolsa para aprovar a solicitação."}
+                  ? "Bolsa vinculada à solicitação."
+
+                  : somenteConsulta
+
+                    ? "Nenhuma bolsa vinculada à solicitação."
+
+                    : "Vincule uma bolsa para aprovar a solicitação."}
 
           </p>
 
-          {/* ===============================================
+          {/* ==========================================
               PAINEL DE SELEÇÃO DE BOLSAS
-              =============================================== */}
+              ========================================== */}
 
           {selecionandoBolsa &&
             podeVincular && (
 
-            <div className="mb-8 rounded-md border border-gray-300 bg-card p-6">
+              <div className="mb-8 rounded-md border border-gray-300 bg-card p-6">
 
-              <h3 className="mb-2 text-lg font-bold text-azul-1">
-                Selecionar bolsa do estoque
-              </h3>
+                <h3 className="mb-2 text-lg font-bold text-azul-1">
+                  Selecionar bolsa do estoque
+                </h3>
 
-              <p className="mb-5 text-sm text-gray-600">
-                Bolsas disponíveis do tipo sanguíneo{" "}
-                <strong>
-                  {solicitacao.tipoSanguineo}
-                </strong>
-              </p>
+                <p className="mb-5 text-sm text-gray-600">
 
-              <div className="overflow-x-auto">
+                  Bolsas disponíveis do tipo sanguíneo{" "}
 
-                <table className="w-full border-collapse text-center text-sm">
+                  <strong>
+                    {solicitacao.tipoSanguineo}
+                  </strong>
 
-                  <thead className="bg-[#D1E1F1] text-azul-1">
-                    <tr>
-                      <th className="px-3 py-3">
-                        Selecionar
-                      </th>
+                </p>
 
-                      <th className="px-3 py-3">
-                        ID da bolsa
-                      </th>
+                <div className="overflow-x-auto">
 
-                      <th className="px-3 py-3">
-                        Tipo sanguíneo
-                      </th>
+                  <table className="w-full border-collapse text-center text-sm">
 
-                      <th className="px-3 py-3">
-                        Volume
-                      </th>
+                    <thead className="bg-[#D1E1F1] text-azul-1">
 
-                      <th className="px-3 py-3">
-                        Validade
-                      </th>
+                      <tr>
 
-                      <th className="px-3 py-3">
-                        Status
-                      </th>
-                    </tr>
-                  </thead>
+                        <th className="px-3 py-3">
+                          Selecionar
+                        </th>
 
-                  <tbody>
+                        <th className="px-3 py-3">
+                          ID da bolsa
+                        </th>
 
-                    {bolsasDisponiveis.map(
-                      (bolsa) => (
-                        <tr
-                          key={bolsa.id}
-                          className={`h-16 border-b border-gray-200 text-preto ${
-                            bolsaSelecionada === bolsa.id
-                              ? "bg-[#E8F0F8]"
-                              : "hover:bg-gray-50"
-                          }`}
-                        >
+                        <th className="px-3 py-3">
+                          Tipo sanguíneo
+                        </th>
 
-                          <td className="px-3">
-                            <input
-                              type="radio"
-                              name="bolsaSelecionada"
-                              value={bolsa.id}
-                              checked={
-                                bolsaSelecionada ===
-                                bolsa.id
-                              }
-                              onChange={() =>
-                                setBolsaSelecionada(
+                        <th className="px-3 py-3">
+                          Volume
+                        </th>
+
+                        <th className="px-3 py-3">
+                          Validade
+                        </th>
+
+                        <th className="px-3 py-3">
+                          Status
+                        </th>
+
+                      </tr>
+
+                    </thead>
+
+                    <tbody>
+
+                      {bolsasDisponiveis.map(
+                        (bolsa) => (
+
+                          <tr
+                            key={bolsa.id}
+                            className={`h-16 border-b border-gray-200 text-preto ${
+                              bolsaSelecionada === bolsa.id
+
+                                ? "bg-[#E8F0F8]"
+
+                                : "hover:bg-gray-50"
+                            }`}
+                          >
+
+                            {/* SELECIONAR BOLSA */}
+
+                            <td className="px-3">
+
+                              <input
+                                type="radio"
+                                name="bolsaSelecionada"
+                                value={bolsa.id}
+                                checked={
+                                  bolsaSelecionada ===
                                   bolsa.id
-                                )
-                              }
-                              aria-label={`Selecionar bolsa ${bolsa.id}`}
-                              className="h-4 w-4 cursor-pointer accent-[#1B3557]"
-                            />
-                          </td>
+                                }
+                                onChange={() =>
+                                  setBolsaSelecionada(
+                                    bolsa.id
+                                  )
+                                }
+                                aria-label={`Selecionar bolsa ${bolsa.id}`}
+                                className="h-4 w-4 cursor-pointer accent-[#1B3557]"
+                              />
 
-                          <td className="px-3 font-semibold text-azul-1">
-                            {bolsa.id}
-                          </td>
+                            </td>
 
-                          <td className="px-3 font-semibold">
-                            {bolsa.tipo}
-                          </td>
+                            {/* ID DA BOLSA */}
 
-                          <td className="px-3">
-                            {bolsa.volume} mL
-                          </td>
+                            <td className="px-3 font-semibold text-azul-1">
+                              {bolsa.id}
+                            </td>
 
-                          <td className="px-3">
-                            {formatarData(
-                              bolsa.validade
-                            )}
-                          </td>
+                            {/* TIPO SANGUÍNEO */}
 
-                          <td className="px-3">
+                            <td className="px-3 font-semibold">
+                              {bolsa.tipo}
+                            </td>
 
-                            <span
-                              className={`inline-block rounded-full px-3 py-2 text-xs font-semibold ${
-                                bolsa.status === "A vencer"
-                                  ? "bg-[#FFF0D4] text-azul-1"
-                                  : "bg-[#D0EEE8] text-azul-1"
-                              }`}
-                            >
-                              {bolsa.status}
-                            </span>
+                            {/* VOLUME */}
 
+                            <td className="px-3">
+                              {bolsa.volume} mL
+                            </td>
+
+                            {/* VALIDADE */}
+
+                            <td className="px-3">
+                              {formatarData(
+                                bolsa.validade
+                              )}
+                            </td>
+
+                            {/* STATUS */}
+
+                            <td className="px-3">
+
+                              <span
+                                className={`inline-block rounded-full px-3 py-2 text-xs font-semibold ${
+                                  bolsa.status === "A vencer"
+
+                                    ? "bg-[#FFF0D4] text-azul-1"
+
+                                    : "bg-[#D0EEE8] text-azul-1"
+                                }`}
+                              >
+                                {bolsa.status}
+                              </span>
+
+                            </td>
+
+                          </tr>
+
+                        )
+                      )}
+
+                      {/* NENHUMA BOLSA DISPONÍVEL */}
+
+                      {bolsasDisponiveis.length === 0 && (
+
+                        <tr>
+
+                          <td
+                            colSpan={6}
+                            className="px-4 py-12 text-gray-600"
+                          >
+                            Nenhuma bolsa elegível para
+                            esta solicitação.
                           </td>
 
                         </tr>
-                      )
-                    )}
 
-                    {bolsasDisponiveis.length === 0 && (
-                      <tr>
+                      )}
 
-                        <td
-                          colSpan={6}
-                          className="px-4 py-12 text-gray-600"
-                        >
-                          Nenhuma bolsa elegível para
-                          esta solicitação.
-                        </td>
+                    </tbody>
 
-                      </tr>
-                    )}
+                  </table>
 
-                  </tbody>
+                </div>
 
-                </table>
+                {/* BOTÕES DA SELEÇÃO */}
 
-              </div>
+                <div className="mt-6 flex items-center justify-between">
 
-              {/* BOTÕES DA SELEÇÃO */}
+                  <p className="text-sm font-medium text-gray-600">
 
-              <div className="mt-6 flex items-center justify-between">
+                    {bolsasDisponiveis.length}
 
-                <p className="text-sm font-medium text-gray-600">
-                  {bolsasDisponiveis.length}
-                  {" bolsa(s) encontrada(s)."}
-                </p>
+                    {" bolsa(s) encontrada(s)."}
 
-                <div className="flex gap-3">
+                  </p>
 
-                  <Button
-                    type="button"
-                    variante="voltar"
-                    tamanho="sm"
-                    onClick={fecharSelecaoBolsa}
-                    className={classeBotaoAcao}
-                  >
-                    Cancelar
-                  </Button>
+                  <div className="flex gap-3">
 
-                  <Button
-                    type="button"
-                    variante="secundario"
-                    tamanho="sm"
-                    disabled={
-                      !bolsasDisponiveis.some(
-                        (bolsa) =>
-                          bolsa.id === bolsaSelecionada
-                      )
-                    }
-                    onClick={confirmarVinculo}
-                    className={classeBotaoAcao}
-                  >
-                    Confirmar vínculo
-                  </Button>
+                    <Button
+                      type="button"
+                      variante="voltar"
+                      tamanho="sm"
+                      onClick={fecharSelecaoBolsa}
+                      className={classeBotaoAcao}
+                    >
+                      Cancelar
+                    </Button>
+
+                    <Button
+                      type="button"
+                      variante="secundario"
+                      tamanho="sm"
+                      disabled={
+                        !bolsasDisponiveis.some(
+                          (bolsa) =>
+                            bolsa.id === bolsaSelecionada
+                        )
+                      }
+                      onClick={confirmarVinculo}
+                      className={classeBotaoAcao}
+                    >
+                      Confirmar vínculo
+                    </Button>
+
+                  </div>
 
                 </div>
 
               </div>
 
-            </div>
-          )}
+            )}
 
-          {/* ===============================================
+          {/* ==========================================
               REGISTROS ENTREGUES
-
-              Preserva o histórico simulado original.
-              =============================================== */}
+              ========================================== */}
 
           {status === "Entregue" ? (
 
@@ -1319,9 +1698,9 @@ function DetalhesSolicitacaoMock({
 
           ) : (
 
-            /* =============================================
-               BOLSAS RESERVADAS
-               ============================================= */
+            /* ========================================
+               BOLSAS VINCULADAS
+               ======================================== */
 
             <div className="overflow-x-auto bg-card">
 
@@ -1338,45 +1717,67 @@ function DetalhesSolicitacaoMock({
                       {/* ID DA BOLSA */}
 
                       <td className="px-4 font-semibold text-azul-1">
+
                         {solicitacao.bolsa}
+
                       </td>
 
                       {/* TIPO SANGUÍNEO */}
 
                       <td className="px-4 font-semibold">
+
                         {bolsaVinculada?.tipo ?? "—"}
+
                       </td>
 
                       {/* VOLUME */}
 
                       <td className="px-4">
+
                         {bolsaVinculada
+
                           ? `${bolsaVinculada.volume} mL`
+
                           : "—"}
+
                       </td>
 
                       {/* VALIDADE */}
 
                       <td className="px-4">
+
                         {formatarData(
                           bolsaVinculada?.validade
                         )}
+
                       </td>
 
-                      {/* SITUAÇÃO DA RESERVA */}
+                      {/* SITUAÇÃO DA BOLSA */}
 
                       <td className="px-4">
 
-                        {bolsaVinculada ? (
+                        {somenteConsulta ? (
 
                           <span className="inline-block rounded-full bg-[#D1E1F1] px-4 py-2 text-xs font-semibold text-azul-1">
+
+                            Vinculada
+
+                          </span>
+
+                        ) : bolsaVinculada ? (
+
+                          <span className="inline-block rounded-full bg-[#D1E1F1] px-4 py-2 text-xs font-semibold text-azul-1">
+
                             Reservada
+
                           </span>
 
                         ) : (
 
                           <span className="text-sm font-medium text-red-700">
+
                             Indisponível
+
                           </span>
 
                         )}
@@ -1396,16 +1797,20 @@ function DetalhesSolicitacaoMock({
                             title="Remover vínculo"
                             className="inline-flex rounded-md p-2 text-red-700 hover:bg-red-100"
                           >
+
                             <Trash2
                               size={21}
                               aria-hidden="true"
                             />
+
                           </button>
 
                         ) : (
 
                           <span className="text-gray-400">
+
                             —
+
                           </span>
 
                         )}
@@ -1422,7 +1827,9 @@ function DetalhesSolicitacaoMock({
                         colSpan={6}
                         className="h-28 px-4 text-center text-lg font-semibold text-gray-400"
                       >
+
                         Nenhuma bolsa vinculada
+
                       </td>
 
                     </tr>
@@ -1437,46 +1844,64 @@ function DetalhesSolicitacaoMock({
 
           )}
 
-          {/* CONTADOR DE BOLSAS VINCULADAS */}
+          {/* ==========================================
+              CONTADOR DE BOLSAS VINCULADAS
+              ========================================== */}
 
           {status !== "Entregue" &&
             status !== "Cancelada" && (
 
-            <p className="mt-4 text-sm font-medium text-azul-1">
-              Bolsas vinculadas:{" "}
-              {possuiVinculo ? 1 : 0}
-              {" de 1"}
-            </p>
+              <p className="mt-4 text-sm font-medium text-azul-1">
 
-          )}
+                Bolsas vinculadas:{" "}
+
+                {possuiVinculo ? 1 : 0}
+
+                {" de 1"}
+
+              </p>
+
+            )}
 
         </section>
 
-        {/* MENSAGEM DE ERRO */}
+        {/* ============================================
+            MENSAGEM DE ERRO
+            ============================================ */}
 
         {erro && (
+
           <p
             role="alert"
             className="mx-2 mt-6 rounded-md bg-red-100 px-4 py-3 font-medium text-red-800"
           >
+
             {erro}
+
           </p>
+
         )}
 
-        {/* MENSAGEM DE CONFIRMAÇÃO */}
+        {/* ============================================
+            MENSAGEM DE CONFIRMAÇÃO
+            ============================================ */}
 
         {mensagem && (
+
           <p
             role="status"
             className="mx-2 mt-6 rounded-md bg-card px-4 py-3 font-medium text-azul-1"
           >
+
             {mensagem}
+
           </p>
+
         )}
 
-        {/* ===============================================
-            BOTÕES PADRONIZADOS DA BIA
-            =============================================== */}
+        {/* ============================================
+            BOTÕES PADRONIZADOS
+            ============================================ */}
 
         <div className="mt-auto flex items-center justify-between gap-4 px-2 pt-16">
 
@@ -1493,11 +1918,13 @@ function DetalhesSolicitacaoMock({
                     type="button"
                     variante="cancelar"
                     tamanho="sm"
-                    disabled={selecionandoBolsa}
+                    disabled={!podeCancelar}
                     onClick={confirmarCancelamento}
                     className={classeBotaoAcao}
                   >
+
                     Cancelar Solicitação
+
                   </Button>
 
                 )}
@@ -1508,17 +1935,26 @@ function DetalhesSolicitacaoMock({
                   type="button"
                   variante="secundario"
                   tamanho="sm"
-                  disabled={selecionandoBolsa}
+                  disabled={
+                    somenteConsulta ||
+                    selecionandoBolsa
+                  }
                   onClick={
                     editando
+
                       ? salvarEdicao
+
                       : iniciarEdicao
                   }
                   className={classeBotaoAcao}
                 >
+
                   {editando
+
                     ? "Salvar alterações"
+
                     : "Editar Solicitação"}
+
                 </Button>
 
                 {/* DESCARTAR OU APROVAR */}
@@ -1532,7 +1968,9 @@ function DetalhesSolicitacaoMock({
                     onClick={descartarEdicao}
                     className={classeBotaoAcao}
                   >
+
                     Descartar alterações
+
                   </Button>
 
                 ) : (
@@ -1545,7 +1983,9 @@ function DetalhesSolicitacaoMock({
                     onClick={confirmarAprovacao}
                     className={classeBotaoAcao}
                   >
+
                     Aprovar Solicitação
+
                   </Button>
 
                 )}
@@ -1568,12 +2008,13 @@ function DetalhesSolicitacaoMock({
 }
 
 // ======================================================
-// DETALHES DA SOLICITAÇÃO - MODO REAL
+// CONSULTA INDISPONÍVEL
 //
-// Preserva a estrutura visual.
-// Não apresenta registros simulados.
-// Não realiza operações de escrita sem integração.
-// Não apresenta informações técnicas ao usuário.
+// Preserva o layout quando não há uma fonte
+// de dados disponível.
+//
+// Não realiza requisições para endpoints
+// que ainda não estão integrados.
 // ======================================================
 
 function DetalhesSolicitacaoApi() {
@@ -1594,13 +2035,19 @@ function DetalhesSolicitacaoApi() {
       noNavegador &&
       !possuiSessao
     ) {
-      router.replace("/admin/login");
+      router.replace(
+        "/admin/login"
+      );
     }
   }, [
     noNavegador,
     possuiSessao,
     router,
   ]);
+
+  // ====================================================
+  // PROTEGER INTERFACE
+  // ====================================================
 
   if (
     !noNavegador ||
@@ -1633,7 +2080,9 @@ function DetalhesSolicitacaoApi() {
             aria-label="Status indisponível"
             className="min-w-28 shrink-0 rounded-full bg-gray-200 px-7 py-2 text-center text-sm font-semibold text-gray-600"
           >
+
             —
+
           </span>
 
         </div>
@@ -1692,7 +2141,9 @@ function DetalhesSolicitacaoApi() {
           <div className="mb-5 flex items-center justify-between">
 
             <h2 className="text-xl font-bold text-preto">
+
               Bolsas vinculadas
+
             </h2>
 
             <Button
@@ -1702,12 +2153,14 @@ function DetalhesSolicitacaoApi() {
               disabled
               className={`${classeBotaoAcao} flex items-center gap-2`}
             >
+
               <Plus
                 size={18}
                 aria-hidden="true"
               />
 
               Vincular bolsa
+
             </Button>
 
           </div>
@@ -1727,7 +2180,9 @@ function DetalhesSolicitacaoApi() {
                     role="status"
                     className="h-28 px-4 text-center text-sm text-gray-600"
                   >
+
                     Consulta temporariamente indisponível.
+
                   </td>
 
                 </tr>
@@ -1740,7 +2195,7 @@ function DetalhesSolicitacaoApi() {
 
         </section>
 
-        {/* BOTÕES PADRONIZADOS DA BIA */}
+        {/* BOTÕES PADRONIZADOS */}
 
         <div className="mt-auto flex items-center justify-between gap-4 px-2 pt-16">
 
@@ -1753,7 +2208,9 @@ function DetalhesSolicitacaoApi() {
               disabled
               className={classeBotaoAcao}
             >
+
               Cancelar Solicitação
+
             </Button>
 
             <Button
@@ -1763,7 +2220,9 @@ function DetalhesSolicitacaoApi() {
               disabled
               className={classeBotaoAcao}
             >
+
               Editar Solicitação
+
             </Button>
 
             <Button
@@ -1773,7 +2232,9 @@ function DetalhesSolicitacaoApi() {
               disabled
               className={classeBotaoAcao}
             >
+
               Aprovar Solicitação
+
             </Button>
 
           </div>
@@ -1789,39 +2250,76 @@ function DetalhesSolicitacaoApi() {
 }
 
 // ======================================================
-// PREPARAR PARÂMETROS DA URL
+// PREPARAR PARÂMETROS RECEBIDOS PELA URL
+//
+// A propriedade key reinicia os estados quando
+// o identificador ou a origem são alterados.
 // ======================================================
 
 function DetalhesSolicitacaoComParametros() {
-  const parametros = useSearchParams();
+  const parametros =
+    useSearchParams();
 
   const id =
     parametros.get("id") ?? "";
 
+  const origem =
+    parametros.get("origem") ?? "";
+
+  const origemDemonstrativa =
+    origem === "demonstracao";
+
+  // ====================================================
+  // LOCALHOST
+  // ====================================================
+
   if (USAR_MOCK) {
     return (
-      <DetalhesSolicitacaoMock
-        key={id}
+      <DetalhesSolicitacaoLocal
+        key={`mock:${id}`}
         id={id}
       />
     );
   }
 
+  // ====================================================
+  // CONSULTA DA BASE COMPLEMENTAR
+  // ====================================================
+
+  if (
+    USAR_DEMONSTRACAO &&
+    origemDemonstrativa
+  ) {
+    return (
+      <DetalhesSolicitacaoLocal
+        key={`${origem}:${id}`}
+        id={id}
+        origemDemonstrativa
+      />
+    );
+  }
+
+  // ====================================================
+  // CONSULTA SEM INTEGRAÇÃO DISPONÍVEL
+  // ====================================================
+
   return (
     <DetalhesSolicitacaoApi
-      key={id}
+      key={`api:${id}`}
     />
   );
 }
 
 // ======================================================
-// SUSPENSE PARA EXPORTAÇÃO ESTÁTICA
+// SUSPENSE NECESSÁRIO PARA EXPORTAÇÃO ESTÁTICA
 // ======================================================
 
 export default function DetalhesSolicitacaoPage() {
   return (
     <Suspense fallback={null}>
+
       <DetalhesSolicitacaoComParametros />
+
     </Suspense>
   );
 }

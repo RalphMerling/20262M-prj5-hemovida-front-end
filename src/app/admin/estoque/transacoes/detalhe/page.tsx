@@ -21,13 +21,22 @@ import {
 
 // ======================================================
 // MS2 - ESTOQUE
-// Componentes compartilhados da Bia
+// COMPONENTES COMPARTILHADOS
 // ======================================================
 
 import { MENU_ESTOQUE } from "@/auth/menus";
-import { lerSessao, CARGO_POR_PERFIL } from "@/auth/sessao";
+
+import {
+  lerSessao,
+  CARGO_POR_PERFIL,
+} from "@/auth/sessao";
+
 import { Sidebar } from "@/components/layout/Sidebar";
-import { Button, ButtonLink } from "@/components/ui/Button";
+
+import {
+  Button,
+  ButtonLink,
+} from "@/components/ui/Button";
 
 // ======================================================
 // CONFIGURAÇÃO COMPARTILHADA DA API
@@ -66,7 +75,7 @@ import {
 } from "@/services/estoqueService";
 
 // ======================================================
-// BASE COMPARTILHADA DE BOLSAS SIMULADAS
+// BASE COMPARTILHADA DE BOLSAS
 // ======================================================
 
 import {
@@ -75,7 +84,7 @@ import {
 } from "@/data/estoque/bolsas";
 
 // ======================================================
-// BASE COMPARTILHADA DE TRANSAÇÕES SIMULADAS
+// BASE COMPARTILHADA DE TRANSAÇÕES
 // ======================================================
 
 import {
@@ -88,6 +97,28 @@ import {
   type StatusTransacao,
   type DadosEdicaoTransacao,
 } from "@/data/estoque/transacoes";
+
+// ======================================================
+// BASE COMPLEMENTAR DO MS2
+// ======================================================
+
+import {
+  USAR_DADOS_DEMONSTRACAO_MS2,
+  obterTransacoesDemonstracao,
+} from "@/data/estoque/demonstracao";
+
+// ======================================================
+// CONFIGURAÇÃO INTERNA
+//
+// A seleção da fonte de dados acontece internamente.
+//
+// Operações de escrita na API são realizadas apenas
+// sobre registros efetivamente retornados pelo servidor.
+// ======================================================
+
+const USAR_DEMONSTRACAO =
+  !USAR_MOCK &&
+  USAR_DADOS_DEMONSTRACAO_MS2;
 
 // ======================================================
 // TIPOS UTILIZADOS NA CONSULTA
@@ -156,7 +187,7 @@ function obterSnapshotServidor() {
 }
 
 // ======================================================
-// MONITORAR ALTERAÇÕES NAS TRANSAÇÕES SIMULADAS
+// MONITORAR ALTERAÇÕES NAS TRANSAÇÕES LOCAIS
 // ======================================================
 
 function inscreverTransacoes(
@@ -181,8 +212,6 @@ function inscreverTransacoes(
 
 // ======================================================
 // PERMISSÕES DO USUÁRIO
-//
-// A autorização definitiva permanece no back-end.
 // ======================================================
 
 function perfilPodeAlterarTransacao(
@@ -211,7 +240,9 @@ function useUsuarioEstoque() {
 
   return {
     noNavegador,
+
     possuiSessao: Boolean(sessao?.token),
+
     perfil: sessao?.perfil,
 
     usuarioEstoque: {
@@ -249,7 +280,7 @@ function corStatus(
 }
 
 // ======================================================
-// IDENTIFICAR STATUS REAL DA TRANSAÇÃO
+// IDENTIFICAR STATUS DA TRANSAÇÃO
 // ======================================================
 
 function obterStatusTransacaoApi(
@@ -297,8 +328,6 @@ function obterStatusItemApi(
 
 // ======================================================
 // FORMATAR DATA DE SAÍDA
-//
-// Preserva o dia original da movimentação.
 // ======================================================
 
 function formatarDataSaidaApi(
@@ -311,7 +340,8 @@ function formatarDataSaidaApi(
     return "—";
   }
 
-  const [, ano, mes, dia] = correspondencia;
+  const [, ano, mes, dia] =
+    correspondencia;
 
   return `${dia}/${mes}/${ano}`;
 }
@@ -377,11 +407,13 @@ function CampoStatus({
 }) {
   return (
     <div className="min-w-0">
+
       <p className="mb-3 text-xl font-semibold text-preto">
         Status
       </p>
 
       <div className="flex min-h-9 items-center">
+
         <span
           className={`inline-flex min-w-28 items-center justify-center rounded-full px-4 py-2 text-sm font-semibold text-azul-1 ${corStatus(
             status
@@ -389,7 +421,9 @@ function CampoStatus({
         >
           {status}
         </span>
+
       </div>
+
     </div>
   );
 }
@@ -416,7 +450,7 @@ const classeObservacoes =
 // ======================================================
 // ESTRUTURA COMPARTILHADA DA TELA
 //
-// Mantém Sidebar, título, seta de retorno
+// Preserva Sidebar, título, seta de retorno
 // e botão Voltar.
 // ======================================================
 
@@ -427,12 +461,11 @@ function EstruturaDetalhes({
   children: ReactNode;
   ocupado?: boolean;
 }) {
-  const { usuarioEstoque } = useUsuarioEstoque();
+  const { usuarioEstoque } =
+    useUsuarioEstoque();
 
   return (
     <div className="flex min-h-screen bg-cinza-azulado">
-
-      {/* SIDEBAR COMPARTILHADA DA BIA */}
 
       <Sidebar
         itens={MENU_ESTOQUE}
@@ -444,14 +477,18 @@ function EstruturaDetalhes({
         {/* TÍTULO E SETA DE RETORNO */}
 
         <div className="mb-10 flex items-center gap-5">
+
           {ocupado ? (
+
             <span
               aria-hidden="true"
               className="cursor-not-allowed text-4xl text-gray-400"
             >
               ←
             </span>
+
           ) : (
+
             <Link
               href="/admin/estoque/transacoes"
               aria-label="Voltar para Transações"
@@ -459,11 +496,13 @@ function EstruturaDetalhes({
             >
               ←
             </Link>
+
           )}
 
           <h1 className="text-2xl font-bold text-azul-1">
             Detalhes da transação
           </h1>
+
         </div>
 
         {/* CONTEÚDO DA PÁGINA */}
@@ -473,7 +512,9 @@ function EstruturaDetalhes({
         {/* BOTÃO VOLTAR */}
 
         <div className="mt-auto flex justify-end px-2 pt-24">
+
           {ocupado ? (
+
             <Button
               type="button"
               variante="voltar"
@@ -483,7 +524,9 @@ function EstruturaDetalhes({
             >
               Voltar
             </Button>
+
           ) : (
+
             <ButtonLink
               href="/admin/estoque/transacoes"
               variante="voltar"
@@ -492,55 +535,92 @@ function EstruturaDetalhes({
             >
               Voltar
             </ButtonLink>
+
           )}
+
         </div>
+
       </main>
+
     </div>
   );
 }
 
 // ======================================================
-// MS2 - ESTOQUE
-// DETALHES DA TRANSAÇÃO - MODO MOCK
+// DETALHES DAS TRANSAÇÕES LOCAIS
 //
-// Qualquer transação pendente pode ser editada.
+// Mantém as operações do mock local.
 //
-// Os campos editáveis dependem do tipo da operação.
+// No ambiente Senac, registros complementares
+// são disponibilizados somente para consulta.
+//
+// Nenhuma operação dessa seção grava dados na API.
 // ======================================================
 
-function DetalhesTransacaoMock({
+function DetalhesTransacaoLocal({
   id,
   dataReferencia,
+  origemDemonstrativa = false,
 }: {
   id: string;
   dataReferencia: string;
+  origemDemonstrativa?: boolean;
 }) {
+  const router = useRouter();
+
+  const {
+    noNavegador,
+    possuiSessao,
+  } = useUsuarioEstoque();
 
   // ====================================================
-  // OBTER TRANSAÇÕES DA BASE COMPARTILHADA
+  // PROTEGER ACESSO NO AMBIENTE SENAC
   // ====================================================
 
-  const obterSnapshotTransacoes = useCallback(
-    () => {
-      if (!dataReferencia) {
+  useEffect(() => {
+    if (
+      !USAR_MOCK &&
+      noNavegador &&
+      !possuiSessao
+    ) {
+      router.replace("/admin/login");
+    }
+  }, [
+    noNavegador,
+    possuiSessao,
+    router,
+  ]);
+
+  // ====================================================
+  // OBTER TRANSAÇÕES DO MOCK LOCAL
+  // ====================================================
+
+  const obterSnapshotTransacoes =
+    useCallback(() => {
+      if (
+        !USAR_MOCK ||
+        !dataReferencia
+      ) {
         return "";
       }
 
       return JSON.stringify(
-        obterTransacoes(dataReferencia)
+        obterTransacoes(
+          dataReferencia
+        )
       );
-    },
-    [dataReferencia]
-  );
 
-  const snapshotTransacoes = useSyncExternalStore(
-    inscreverTransacoes,
-    obterSnapshotTransacoes,
-    obterSnapshotServidor
-  );
+    }, [dataReferencia]);
 
-  const transacoes = useMemo<Transacao[]>(
-    () => {
+  const snapshotTransacoes =
+    useSyncExternalStore(
+      inscreverTransacoes,
+      obterSnapshotTransacoes,
+      obterSnapshotServidor
+    );
+
+  const transacoesMock =
+    useMemo<Transacao[]>(() => {
       if (!snapshotTransacoes) {
         return [];
       }
@@ -548,16 +628,61 @@ function DetalhesTransacaoMock({
       return JSON.parse(
         snapshotTransacoes
       ) as Transacao[];
-    },
-    [snapshotTransacoes]
-  );
+
+    }, [snapshotTransacoes]);
+
+  // ====================================================
+  // OBTER BASE COMPLEMENTAR
+  // ====================================================
+
+  const transacoesDemonstracao =
+    useMemo<Transacao[]>(() => {
+      if (
+        !USAR_DEMONSTRACAO ||
+        !origemDemonstrativa ||
+        !dataReferencia ||
+        !possuiSessao
+      ) {
+        return [];
+      }
+
+      return obterTransacoesDemonstracao(
+        dataReferencia
+      );
+
+    }, [
+      origemDemonstrativa,
+      dataReferencia,
+      possuiSessao,
+    ]);
+
+  // ====================================================
+  // SELECIONAR BASE
+  // ====================================================
+
+  const transacoes =
+    USAR_MOCK
+      ? transacoesMock
+      : transacoesDemonstracao;
+
+  const dadosCarregados =
+    USAR_MOCK
+      ? Boolean(snapshotTransacoes)
+      : Boolean(
+          dataReferencia &&
+          possuiSessao
+        );
 
   // ====================================================
   // LOCALIZAR TRANSAÇÃO
   // ====================================================
 
   const transacao = useMemo(
-    () => buscarTransacaoPorId(transacoes, id),
+    () =>
+      buscarTransacaoPorId(
+        transacoes,
+        id
+      ),
     [transacoes, id]
   );
 
@@ -571,14 +696,18 @@ function DetalhesTransacaoMock({
   const [doadorEditado, setDoadorEditado] =
     useState("");
 
-  const [solicitanteEditado, setSolicitanteEditado] =
-    useState("");
+  const [
+    solicitanteEditado,
+    setSolicitanteEditado,
+  ] = useState("");
 
   const [hospitalEditado, setHospitalEditado] =
     useState("");
 
-  const [observacoesEditadas, setObservacoesEditadas] =
-    useState("");
+  const [
+    observacoesEditadas,
+    setObservacoesEditadas,
+  ] = useState("");
 
   const [mensagem, setMensagem] =
     useState("");
@@ -587,18 +716,31 @@ function DetalhesTransacaoMock({
     useState("");
 
   // ====================================================
+  // PROTEGER INTERFACE
+  // ====================================================
+
+  if (
+    !USAR_MOCK &&
+    (!noNavegador || !possuiSessao)
+  ) {
+    return null;
+  }
+
+  // ====================================================
   // CARREGAMENTO
   // ====================================================
 
-  if (!snapshotTransacoes) {
+  if (!dadosCarregados) {
     return (
       <EstruturaDetalhes>
+
         <p
           role="status"
           className="rounded-md bg-card px-5 py-4 text-sm text-azul-1"
         >
           Carregando transação...
         </p>
+
       </EstruturaDetalhes>
     );
   }
@@ -610,10 +752,12 @@ function DetalhesTransacaoMock({
   if (!transacao) {
     return (
       <EstruturaDetalhes>
+
         <div
           role="alert"
           className="rounded-md bg-[#FFF0D4] px-5 py-4 text-sm text-azul-1"
         >
+
           <p className="font-semibold">
             Transação não encontrada.
           </p>
@@ -621,7 +765,9 @@ function DetalhesTransacaoMock({
           <p className="mt-2">
             Retorne à consulta de transações.
           </p>
+
         </div>
+
       </EstruturaDetalhes>
     );
   }
@@ -643,21 +789,16 @@ function DetalhesTransacaoMock({
   const ehDescarte =
     transacao.tipo === "Saída por descarte";
 
-  // ====================================================
-  // NOVA REGRA DE NEGÓCIO
-  //
-  // Qualquer operação pendente pode ser editada,
-  // independentemente do tipo de transação.
-  // ====================================================
-
   const pendente =
     status === "Pendente";
 
   const podeEditar =
+    USAR_MOCK &&
     pendente;
 
   const emEdicao =
-    editando && podeEditar;
+    editando &&
+    podeEditar;
 
   const observacoes =
     transacao.observacoes?.trim() ?? "";
@@ -710,9 +851,6 @@ function DetalhesTransacaoMock({
 
   // ====================================================
   // SALVAR ALTERAÇÕES
-  //
-  // Cada tipo de operação possui seus próprios
-  // campos editáveis.
   // ====================================================
 
   function salvarEdicao() {
@@ -728,21 +866,23 @@ function DetalhesTransacaoMock({
     setMensagem("");
 
     const dados: DadosEdicaoTransacao = {
-      observacoes: observacoesEditadas.trim(),
+      observacoes:
+        observacoesEditadas.trim(),
     };
 
-    // ==================================================
     // ENTRADA POR DOAÇÃO
-    // ==================================================
 
     if (ehEntrada) {
       const doadorId =
-        doadorEditado.trim().toUpperCase();
+        doadorEditado
+          .trim()
+          .toUpperCase();
 
       if (!doadorId) {
         setErro(
           "Informe o ID do doador."
         );
+
         return;
       }
 
@@ -750,15 +890,14 @@ function DetalhesTransacaoMock({
         setErro(
           "Informe um ID de doador válido."
         );
+
         return;
       }
 
       dados.doadorId = doadorId;
     }
 
-    // ==================================================
     // SAÍDA PARA HOSPITAL
-    // ==================================================
 
     if (ehSaidaHospital) {
       const solicitante =
@@ -776,6 +915,7 @@ function DetalhesTransacaoMock({
         setErro(
           "Preencha os campos obrigatórios."
         );
+
         return;
       }
 
@@ -783,9 +923,7 @@ function DetalhesTransacaoMock({
       dados.hospital = hospital;
     }
 
-    // ==================================================
     // SAÍDA POR DESCARTE
-    // ==================================================
 
     if (
       ehDescarte &&
@@ -794,28 +932,26 @@ function DetalhesTransacaoMock({
       setErro(
         "Informe o motivo do descarte."
       );
+
       return;
     }
 
-    // ==================================================
-    // GRAVAR ALTERAÇÕES
-    // ==================================================
-
-    const atualizado = atualizarTransacao(
-      idTransacao,
-      dados,
-      dataReferencia
-    );
+    const atualizado =
+      atualizarTransacao(
+        idTransacao,
+        dados,
+        dataReferencia
+      );
 
     if (!atualizado) {
       setErro(
         "Não foi possível atualizar a transação."
       );
+
       return;
     }
 
     limparEdicao();
-
     setErro("");
 
     setMensagem(
@@ -829,16 +965,12 @@ function DetalhesTransacaoMock({
 
   function descartarEdicao() {
     limparEdicao();
-
     setErro("");
     setMensagem("");
   }
 
   // ====================================================
-  // CANCELAR TRANSAÇÃO
-  //
-  // Somente transações pendentes.
-  // O registro permanece no histórico.
+  // CANCELAR TRANSAÇÃO LOCAL
   // ====================================================
 
   function realizarCancelamento() {
@@ -861,20 +993,21 @@ function DetalhesTransacaoMock({
       return;
     }
 
-    const cancelada = cancelarTransacao(
-      idTransacao,
-      dataReferencia
-    );
+    const cancelada =
+      cancelarTransacao(
+        idTransacao,
+        dataReferencia
+      );
 
     if (!cancelada) {
       setErro(
         "Não foi possível cancelar a transação."
       );
+
       return;
     }
 
     limparEdicao();
-
     setErro("");
 
     setMensagem(
@@ -883,7 +1016,23 @@ function DetalhesTransacaoMock({
   }
 
   // ====================================================
-  // INTERFACE - MODO MOCK
+  // GERAR LINK PARA DETALHES DA BOLSA
+  // ====================================================
+
+  function obterHrefBolsa(
+    idBolsa: string
+  ): string {
+    const codigo =
+      encodeURIComponent(idBolsa);
+
+    return origemDemonstrativa &&
+      !USAR_MOCK
+      ? `/admin/estoque/consulta/detalhe?id=${codigo}&origem=demonstracao`
+      : `/admin/estoque/consulta/detalhe?id=${codigo}`;
+  }
+
+  // ====================================================
+  // INTERFACE DA TRANSAÇÃO
   // ====================================================
 
   return (
@@ -905,7 +1054,9 @@ function DetalhesTransacaoMock({
 
         <Campo
           titulo="Data"
-          valor={formatarData(transacao.data)}
+          valor={formatarData(
+            transacao.data
+          )}
         />
 
         <CampoStatus status={status} />
@@ -920,8 +1071,11 @@ function DetalhesTransacaoMock({
 
         {ehEntrada && (
           <>
+
             {emEdicao ? (
+
               <div className="min-w-0">
+
                 <label
                   htmlFor="doadorId"
                   className={classeLabel}
@@ -937,22 +1091,28 @@ function DetalhesTransacaoMock({
                     setDoadorEditado(
                       evento.target.value.toUpperCase()
                     );
+
                     setErro("");
                   }}
                   className={classeInput}
                 />
+
               </div>
+
             ) : (
+
               <Campo
                 titulo="ID do doador"
                 valor={transacao.doadorId || "—"}
               />
+
             )}
 
             <Campo
               titulo="Responsável"
               valor={transacao.responsavel || "—"}
             />
+
           </>
         )}
 
@@ -960,6 +1120,7 @@ function DetalhesTransacaoMock({
 
         {ehDescarte && (
           <>
+
             <Campo
               titulo="Tipo de transação"
               valor={transacao.tipo}
@@ -969,6 +1130,7 @@ function DetalhesTransacaoMock({
               titulo="Responsável"
               valor={transacao.responsavel || "—"}
             />
+
           </>
         )}
 
@@ -976,11 +1138,12 @@ function DetalhesTransacaoMock({
 
         {ehSaidaHospital && (
           <>
-            {/* SOLICITANTE */}
 
             <div className="min-w-0">
+
               {emEdicao ? (
                 <>
+
                   <label
                     htmlFor="solicitante"
                     className={classeLabel}
@@ -996,24 +1159,29 @@ function DetalhesTransacaoMock({
                       setSolicitanteEditado(
                         evento.target.value
                       );
+
                       setErro("");
                     }}
                     className={classeInput}
                   />
+
                 </>
               ) : (
+
                 <Campo
                   titulo="Dados do solicitante"
                   valor={transacao.solicitante}
                 />
+
               )}
+
             </div>
 
-            {/* HOSPITAL */}
-
             <div className="min-w-0">
+
               {emEdicao ? (
                 <>
+
                   <label
                     htmlFor="hospital"
                     className={classeLabel}
@@ -1029,29 +1197,37 @@ function DetalhesTransacaoMock({
                       setHospitalEditado(
                         evento.target.value
                       );
+
                       setErro("");
                     }}
                     className={classeInput}
                   />
+
                 </>
               ) : (
+
                 <Campo
                   titulo="Hospital / Unidade"
                   valor={transacao.hospital}
                 />
+
               )}
+
             </div>
+
           </>
         )}
 
-        {/* BOTÕES COMPARTILHADOS DA BIA */}
+        {/* BOTÕES DE EDIÇÃO E CANCELAMENTO */}
 
         <div className="flex h-9 items-center gap-3">
 
-          {pendente && (
+          {podeEditar && (
             <>
+
               {emEdicao ? (
                 <>
+
                   <Button
                     type="button"
                     variante="secundario"
@@ -1071,9 +1247,11 @@ function DetalhesTransacaoMock({
                   >
                     Descartar
                   </Button>
+
                 </>
               ) : (
                 <>
+
                   <Button
                     type="button"
                     variante="secundario"
@@ -1093,8 +1271,10 @@ function DetalhesTransacaoMock({
                   >
                     Cancelar
                   </Button>
+
                 </>
               )}
+
             </>
           )}
 
@@ -1105,19 +1285,25 @@ function DetalhesTransacaoMock({
       {/* DADOS COMPLEMENTARES */}
 
       {!ehDescarte && (
+
         <section className="mt-10 grid grid-cols-2 gap-8 px-2">
+
           <Campo
             titulo="Tipo de transação"
             valor={transacao.tipo}
           />
 
           {ehSaidaHospital && (
+
             <Campo
               titulo="Responsável"
               valor={transacao.responsavel || "—"}
             />
+
           )}
+
         </section>
+
       )}
 
       {/* BOLSAS VINCULADAS */}
@@ -1133,7 +1319,9 @@ function DetalhesTransacaoMock({
           <table className="w-full border-collapse text-center text-sm">
 
             <thead className="bg-[#D1E1F1] text-azul-1">
+
               <tr>
+
                 <th className="px-4 py-3">
                   ID da Bolsa (s)
                 </th>
@@ -1153,58 +1341,70 @@ function DetalhesTransacaoMock({
                 <th className="px-4 py-3">
                   Validade
                 </th>
+
               </tr>
+
             </thead>
 
             <tbody>
 
-              {transacao.bolsas.map((bolsa) => (
-                <tr
-                  key={bolsa.id}
-                  className="h-[86px] border-b border-gray-100 text-preto"
-                >
+              {transacao.bolsas.map(
+                (bolsa) => (
 
-                  <td className="px-4 font-semibold">
-                    <Link
-                      href={`/admin/estoque/consulta/detalhe?id=${encodeURIComponent(
-                        bolsa.id
-                      )}`}
-                      aria-label={`Consultar detalhes da bolsa ${bolsa.id}`}
-                      title={`Consultar bolsa ${bolsa.id}`}
-                      className="font-semibold text-azul-1 hover:underline"
-                    >
-                      {bolsa.id}
-                    </Link>
-                  </td>
+                  <tr
+                    key={bolsa.id}
+                    className="h-[86px] border-b border-gray-100 text-preto"
+                  >
 
-                  <td className="px-4 font-semibold">
-                    {bolsa.tipoSanguineo}
-                  </td>
+                    <td className="px-4 font-semibold">
 
-                  <td className="px-4 font-semibold">
-                    {bolsa.volume}
-                  </td>
+                      <Link
+                        href={obterHrefBolsa(
+                          bolsa.id
+                        )}
+                        aria-label={`Consultar detalhes da bolsa ${bolsa.id}`}
+                        title={`Consultar bolsa ${bolsa.id}`}
+                        className="font-semibold text-azul-1 hover:underline"
+                      >
+                        {bolsa.id}
+                      </Link>
 
-                  <td className="px-4 font-semibold">
-                    {formatarData(bolsa.coleta)}
-                  </td>
+                    </td>
 
-                  <td className="px-4 font-semibold">
-                    {formatarData(bolsa.validade)}
-                  </td>
+                    <td className="px-4 font-semibold">
+                      {bolsa.tipoSanguineo}
+                    </td>
 
-                </tr>
-              ))}
+                    <td className="px-4 font-semibold">
+                      {bolsa.volume}
+                    </td>
+
+                    <td className="px-4 font-semibold">
+                      {formatarData(bolsa.coleta)}
+                    </td>
+
+                    <td className="px-4 font-semibold">
+                      {formatarData(bolsa.validade)}
+                    </td>
+
+                  </tr>
+
+                )
+              )}
 
               {transacao.bolsas.length === 0 && (
+
                 <tr>
+
                   <td
                     colSpan={5}
                     className="px-4 py-12 text-gray-600"
                   >
                     Nenhuma bolsa vinculada à transação.
                   </td>
+
                 </tr>
+
               )}
 
             </tbody>
@@ -1214,19 +1414,22 @@ function DetalhesTransacaoMock({
         </div>
 
         {transacao.bolsas.length > 0 && (
+
           <p className="mt-3 text-sm text-gray-600">
             Clique no ID de uma bolsa para consultar
             seus detalhes e histórico de movimentações.
           </p>
+
         )}
 
       </section>
 
-      {/* OBSERVAÇÕES E MOTIVO DO DESCARTE */}
+      {/* OBSERVAÇÕES */}
 
       <section className="mt-14 px-2">
 
         <h2 className="mb-4 text-xl font-bold text-preto">
+
           {ehDescarte
             ? "Motivo do descarte / Observações"
             : "Observações"}
@@ -1234,9 +1437,11 @@ function DetalhesTransacaoMock({
           {emEdicao && ehDescarte
             ? " *"
             : ""}
+
         </h2>
 
         {emEdicao ? (
+
           <textarea
             id="observacoesEditadas"
             aria-label={
@@ -1250,6 +1455,7 @@ function DetalhesTransacaoMock({
               setObservacoesEditadas(
                 evento.target.value
               );
+
               setErro("");
             }}
             placeholder={
@@ -1259,40 +1465,47 @@ function DetalhesTransacaoMock({
             }
             className={classeObservacoes}
           />
+
         ) : (
+
           <div className="min-h-[120px] whitespace-pre-wrap break-words rounded-md border border-gray-300 bg-card px-5 py-4 text-sm text-preto">
 
             {observacoes || (
+
               <span className="text-gray-500">
                 Nenhuma observação registrada.
               </span>
+
             )}
 
           </div>
+
         )}
 
       </section>
 
-      {/* MENSAGEM DE ERRO */}
+      {/* MENSAGENS DE OPERAÇÃO */}
 
       {erro && (
+
         <p
           role="alert"
           className="mx-2 mt-6 rounded-md bg-[#F9D4D8] px-4 py-3 font-medium text-red-800"
         >
           {erro}
         </p>
+
       )}
 
-      {/* CONFIRMAÇÃO DA OPERAÇÃO */}
-
       {mensagem && (
+
         <p
           role="status"
           className="mx-2 mt-6 rounded-md bg-card px-4 py-3 font-medium text-azul-1"
         >
           {mensagem}
         </p>
+
       )}
 
     </EstruturaDetalhes>
@@ -1300,8 +1513,7 @@ function DetalhesTransacaoMock({
 }
 
 // ======================================================
-// MS2 - ESTOQUE
-// DETALHES DA TRANSAÇÃO - MODO REAL
+// DETALHES DA TRANSAÇÃO - API
 //
 // GET    /transacoes/:id
 // GET    /transacoes/:id/itens
@@ -1309,8 +1521,6 @@ function DetalhesTransacaoMock({
 // POST   /transacoes/:id/itens
 // PUT    /transacoes/:id/cancelar
 // DELETE /transacoes/:id/itens/:itemId
-//
-// Toda a integração acontece de forma transparente.
 // ======================================================
 
 function DetalhesTransacaoApi({
@@ -1318,12 +1528,7 @@ function DetalhesTransacaoApi({
 }: {
   id: string;
 }) {
-
   const router = useRouter();
-
-  // ====================================================
-  // RECUPERAR USUÁRIO AUTENTICADO
-  // ====================================================
 
   const {
     noNavegador,
@@ -1332,15 +1537,15 @@ function DetalhesTransacaoApi({
   } = useUsuarioEstoque();
 
   const possuiPermissao =
-    perfilPodeAlterarTransacao(perfil);
+    perfilPodeAlterarTransacao(
+      perfil
+    );
 
   const idTransacao =
     obterIdNumerico(id);
 
   // ====================================================
-  // REDIRECIONAMENTO AUTOMÁTICO PARA LOGIN
-  //
-  // Preserva o basePath /hemovida em produção.
+  // PROTEGER ACESSO
   // ====================================================
 
   useEffect(() => {
@@ -1374,17 +1579,19 @@ function DetalhesTransacaoApi({
     useState(0);
 
   // ====================================================
-  // ESTADOS DO FORMULÁRIO DE INCLUSÃO
+  // FORMULÁRIO DE INCLUSÃO
   // ====================================================
 
-  const [estoqueSelecionado, setEstoqueSelecionado] =
-    useState("");
+  const [
+    estoqueSelecionado,
+    setEstoqueSelecionado,
+  ] = useState("");
 
   const [destino, setDestino] =
     useState("Descarte");
 
   // ====================================================
-  // CONTROLE DAS OPERAÇÕES DE ESCRITA
+  // CONTROLE DAS OPERAÇÕES
   // ====================================================
 
   const [operacao, setOperacao] =
@@ -1412,9 +1619,6 @@ function DetalhesTransacaoApi({
 
   // ====================================================
   // CONSULTAR TRANSAÇÃO E ITENS
-  //
-  // GET /transacoes/:id
-  // GET /transacoes/:id/itens
   // ====================================================
 
   useEffect(() => {
@@ -1429,7 +1633,8 @@ function DetalhesTransacaoApi({
 
     let consultaAtiva = true;
 
-    const idConsulta = idTransacao;
+    const idConsulta =
+      idTransacao;
 
     async function carregarTransacaoApi() {
       try {
@@ -1444,7 +1649,8 @@ function DetalhesTransacaoApi({
         }
 
         if (
-          transacao.transacao_id !== idConsulta
+          transacao.transacao_id !==
+          idConsulta
         ) {
           throw new ErroDeApi(
             502,
@@ -1461,10 +1667,12 @@ function DetalhesTransacaoApi({
           return;
         }
 
-        const itensValidos = itens.every(
-          (item) =>
-            item.transacao_id === idConsulta
-        );
+        const itensValidos =
+          itens.every(
+            (item) =>
+              item.transacao_id ===
+              idConsulta
+          );
 
         if (!itensValidos) {
           throw new ErroDeApi(
@@ -1485,17 +1693,14 @@ function DetalhesTransacaoApi({
           return;
         }
 
-        // SESSÃO EXPIRADA
-
         if (
           erro instanceof ErroDeApi &&
           erro.status === 401
         ) {
           router.replace("/admin/login");
+
           return;
         }
-
-        // REGISTRO NÃO ENCONTRADO
 
         if (
           erro instanceof ErroDeApi &&
@@ -1504,10 +1709,9 @@ function DetalhesTransacaoApi({
           setEstadoApi({
             status: "nao-encontrado",
           });
+
           return;
         }
-
-        // ACESSO NÃO PERMITIDO
 
         if (
           erro instanceof ErroDeApi &&
@@ -1518,10 +1722,9 @@ function DetalhesTransacaoApi({
             mensagem:
               "Você não possui permissão para consultar esta transação.",
           });
+
           return;
         }
-
-        // FALHA NA CONSULTA
 
         setEstadoApi({
           status: "erro",
@@ -1548,10 +1751,8 @@ function DetalhesTransacaoApi({
   // ====================================================
   // CONSULTAR ESTOQUE
   //
-  // GET /estoque
-  //
-  // Uma falha nesta consulta não impede
-  // a apresentação dos detalhes da transação.
+  // Apenas registros retornados pela API são
+  // utilizados nas operações de inclusão.
   // ====================================================
 
   useEffect(() => {
@@ -1593,6 +1794,7 @@ function DetalhesTransacaoApi({
           erro.status === 401
         ) {
           router.replace("/admin/login");
+
           return;
         }
 
@@ -1626,9 +1828,7 @@ function DetalhesTransacaoApi({
   ]);
 
   // ====================================================
-  // ATUALIZAÇÃO INTERNA DOS DADOS
-  //
-  // Executada automaticamente após as operações.
+  // ATUALIZAR DADOS AUTOMATICAMENTE
   // ====================================================
 
   function atualizarDadosApi() {
@@ -1669,35 +1869,42 @@ function DetalhesTransacaoApi({
   const transacao =
     dadosCarregados &&
     estadoApi.status === "sucesso"
+
       ? estadoApi.transacao
+
       : null;
 
   const itens =
     dadosCarregados &&
     estadoApi.status === "sucesso"
+
       ? estadoApi.itens
+
       : [];
 
   // ====================================================
   // INDICADORES DOS ITENS
   // ====================================================
 
-  const itensAtivos = itens.filter(
-    (item) =>
-      item.transacao_item_status ===
-      STATUS_ITEM_TRANSACAO.ATIVO
-  );
+  const itensAtivos =
+    itens.filter(
+      (item) =>
+        item.transacao_item_status ===
+        STATUS_ITEM_TRANSACAO.ATIVO
+    );
 
-  const itensRemovidos = itens.filter(
-    (item) =>
-      item.transacao_item_status ===
-      STATUS_ITEM_TRANSACAO.REMOVIDO
-  );
+  const itensRemovidos =
+    itens.filter(
+      (item) =>
+        item.transacao_item_status ===
+        STATUS_ITEM_TRANSACAO.REMOVIDO
+    );
 
-  const itensSemStatus = itens.filter(
-    (item) =>
-      item.transacao_item_status === null
-  );
+  const itensSemStatus =
+    itens.filter(
+      (item) =>
+        item.transacao_item_status === null
+    );
 
   // ====================================================
   // REGRAS DE NEGÓCIO
@@ -1711,49 +1918,33 @@ function DetalhesTransacaoApi({
       ?.trim()
       .toUpperCase() !== "CANCELADA";
 
-  // ====================================================
-  // FLUXO DE DESCARTE
-  // ====================================================
-
   const transacaoDeDescarte =
     transacao !== null &&
     transacao.transacao_tipo ===
       "Saída por descarte" &&
     transacao.solicitacao_id === null;
 
-  // ====================================================
-  // PERMISSÃO PARA CANCELAR
-  //
-  // Não permite cancelamento quando existem
-  // itens associados, inclusive itens removidos.
-  // ====================================================
+  // Não permite cancelar transações com itens,
+  // inclusive itens removidos.
 
   const podeCancelar =
     possuiPermissao &&
     transacaoAtiva &&
     itens.length === 0;
 
-  // ====================================================
-  // PERMISSÃO PARA ADICIONAR ITEM
-  // ====================================================
-
   const podeAdicionar =
     possuiPermissao &&
     transacaoAtiva &&
     transacaoDeDescarte;
-
-  // ====================================================
-  // PERMISSÃO PARA REMOVER ITEM
-  // ====================================================
 
   const podeRemover =
     possuiPermissao &&
     transacaoAtiva;
 
   // ====================================================
-  // BOLSAS ADMINISTRATIVAMENTE DISPONÍVEIS
+  // BOLSAS DISPONÍVEIS
   //
-  // Exclui bolsas com saída registrada ou
+  // Exclui bolsas com saída registrada e bolsas
   // já vinculadas à transação.
   // ====================================================
 
@@ -1785,14 +1976,14 @@ function DetalhesTransacaoApi({
 
   // ====================================================
   // INICIAR OPERAÇÃO
-  //
-  // Valida novamente a sessão e as permissões.
   // ====================================================
 
   function iniciarOperacao(
-    tipo: Exclude<OperacaoTransacao, null>
+    tipo: Exclude<
+      OperacaoTransacao,
+      null
+    >
   ): boolean {
-
     if (
       USAR_MOCK ||
       travaOperacao.current ||
@@ -1803,10 +1994,33 @@ function DetalhesTransacaoApi({
       return false;
     }
 
-    const sessaoAtual = lerSessao();
+    if (
+      tipo === "adicionar" &&
+      !podeAdicionar
+    ) {
+      return false;
+    }
+
+    if (
+      tipo === "cancelar" &&
+      !podeCancelar
+    ) {
+      return false;
+    }
+
+    if (
+      tipo === "remover" &&
+      !podeRemover
+    ) {
+      return false;
+    }
+
+    const sessaoAtual =
+      lerSessao();
 
     if (!sessaoAtual?.token) {
       router.replace("/admin/login");
+
       return false;
     }
 
@@ -1833,8 +2047,6 @@ function DetalhesTransacaoApi({
 
   // ====================================================
   // FINALIZAR OPERAÇÃO
-  //
-  // Consulta novamente os registros.
   // ====================================================
 
   function finalizarOperacao() {
@@ -1849,7 +2061,7 @@ function DetalhesTransacaoApi({
   // ====================================================
   // TRATAR FALHA DE ESCRITA
   //
-  // Nunca repete automaticamente uma operação.
+  // Não repete automaticamente uma gravação.
   // ====================================================
 
   function tratarFalhaOperacao(
@@ -1862,6 +2074,7 @@ function DetalhesTransacaoApi({
       falha.status === 401
     ) {
       router.replace("/admin/login");
+
       return;
     }
 
@@ -1872,6 +2085,7 @@ function DetalhesTransacaoApi({
       setErroOperacao(
         "Você não possui permissão para realizar esta operação."
       );
+
       return;
     }
 
@@ -1882,6 +2096,7 @@ function DetalhesTransacaoApi({
       setErroOperacao(
         "Registro não encontrado. Confira os dados antes de continuar."
       );
+
       return;
     }
 
@@ -1892,6 +2107,7 @@ function DetalhesTransacaoApi({
       setErroOperacao(
         "Não foi possível concluir a operação. Confira a situação atual da transação."
       );
+
       return;
     }
 
@@ -1909,7 +2125,6 @@ function DetalhesTransacaoApi({
   // ====================================================
 
   async function adicionarBolsaReal() {
-
     if (
       !podeAdicionar ||
       transacao === null ||
@@ -1927,10 +2142,11 @@ function DetalhesTransacaoApi({
         estoqueSelecionado
       );
 
-    const registro = bolsasDisponiveis.find(
-      (bolsa) =>
-        bolsa.estoque_id === estoqueId
-    );
+    const registro =
+      bolsasDisponiveis.find(
+        (bolsa) =>
+          bolsa.estoque_id === estoqueId
+      );
 
     if (!registro) {
       setErroOperacao(
@@ -1957,15 +2173,14 @@ function DetalhesTransacaoApi({
     const transacaoId =
       transacao.transacao_id;
 
-    // CONFIRMAR OPERAÇÃO
-
-    const confirmar = window.confirm(
-      `Confirma a inclusão da bolsa ${registro.bolsa_id} ` +
-      `na transação ${transacaoId}?\n\n` +
-      `Destino: ${destinoNormalizado}.\n\n` +
-      "Esta operação registra imediatamente a saída da bolsa do estoque. " +
-      "Prossiga somente se o descarte estiver autorizado."
-    );
+    const confirmar =
+      window.confirm(
+        `Confirma a inclusão da bolsa ${registro.bolsa_id} ` +
+        `na transação ${transacaoId}?\n\n` +
+        `Destino: ${destinoNormalizado}.\n\n` +
+        "Esta operação registra imediatamente a saída da bolsa do estoque. " +
+        "Prossiga somente se o descarte estiver autorizado."
+      );
 
     if (
       !confirmar ||
@@ -1980,8 +2195,11 @@ function DetalhesTransacaoApi({
         await adicionarItemTransacaoApi(
           transacaoId,
           {
-            estoque_id: registro.estoque_id,
-            destino: destinoNormalizado,
+            estoque_id:
+              registro.estoque_id,
+
+            destino:
+              destinoNormalizado,
           }
         );
 
@@ -1999,6 +2217,7 @@ function DetalhesTransacaoApi({
     } finally {
 
       finalizarOperacao();
+
     }
   }
 
@@ -2009,7 +2228,6 @@ function DetalhesTransacaoApi({
   // ====================================================
 
   async function cancelarTransacaoReal() {
-
     if (
       !podeCancelar ||
       transacao === null ||
@@ -2021,9 +2239,10 @@ function DetalhesTransacaoApi({
     const transacaoId =
       transacao.transacao_id;
 
-    const confirmar = window.confirm(
-      `Confirma o cancelamento da transação ${transacaoId}?`
-    );
+    const confirmar =
+      window.confirm(
+        `Confirma o cancelamento da transação ${transacaoId}?`
+      );
 
     if (
       !confirmar ||
@@ -2052,6 +2271,7 @@ function DetalhesTransacaoApi({
     } finally {
 
       finalizarOperacao();
+
     }
   }
 
@@ -2060,14 +2280,13 @@ function DetalhesTransacaoApi({
   //
   // DELETE /transacoes/:id/itens/:itemId
   //
-  // A remoção preserva o histórico e não devolve
+  // A remoção mantém o histórico e não devolve
   // automaticamente a bolsa ao estoque.
   // ====================================================
 
   async function removerItemReal(
     item: TransacaoItemApi
   ) {
-
     if (
       !podeRemover ||
       transacao === null ||
@@ -2091,12 +2310,13 @@ function DetalhesTransacaoApi({
     const itemId =
       item.transacao_item_id;
 
-    const confirmar = window.confirm(
-      `Confirma a remoção do item ${itemId}, ` +
-      `referente à bolsa ${item.bolsa_id}?\n\n` +
-      "Esta operação não devolve a bolsa ao estoque.\n\n" +
-      "O item permanecerá no histórico da transação."
-    );
+    const confirmar =
+      window.confirm(
+        `Confirma a remoção do item ${itemId}, ` +
+        `referente à bolsa ${item.bolsa_id}?\n\n` +
+        "Esta operação não devolve a bolsa ao estoque.\n\n" +
+        "O item permanecerá no histórico da transação."
+      );
 
     if (
       !confirmar ||
@@ -2127,12 +2347,12 @@ function DetalhesTransacaoApi({
     } finally {
 
       finalizarOperacao();
+
     }
   }
 
   // ====================================================
-  // PROTEGER A INTERFACE DURANTE A VERIFICAÇÃO
-  // DA SESSÃO E O REDIRECIONAMENTO
+  // PROTEGER INTERFACE
   // ====================================================
 
   if (
@@ -2143,9 +2363,7 @@ function DetalhesTransacaoApi({
   }
 
   // ====================================================
-  // INTERFACE - MODO REAL
-  //
-  // Não apresenta informações técnicas ao usuário.
+  // INTERFACE DA PÁGINA
   // ====================================================
 
   return (
@@ -2154,33 +2372,39 @@ function DetalhesTransacaoApi({
       {/* IDENTIFICADOR INVÁLIDO */}
 
       {idInvalido && (
+
         <div
           role="alert"
           className="mb-8 rounded-md bg-[#FFF0D4] px-5 py-4 text-sm text-azul-1"
         >
           Selecione uma transação na lista de transações.
         </div>
+
       )}
 
       {/* CARREGAMENTO */}
 
       {carregando && (
+
         <div
           role="status"
           className="mb-8 rounded-md bg-card px-5 py-4 text-sm text-azul-1"
         >
           Carregando...
         </div>
+
       )}
 
       {/* TRANSAÇÃO NÃO ENCONTRADA */}
 
       {!idInvalido &&
         estadoApi.status === "nao-encontrado" && (
+
           <div
             role="alert"
             className="mb-8 rounded-md bg-[#FFF0D4] px-5 py-4 text-sm text-azul-1"
           >
+
             <p className="font-semibold">
               Transação não encontrada.
             </p>
@@ -2188,46 +2412,55 @@ function DetalhesTransacaoApi({
             <p className="mt-2">
               Retorne à consulta de transações.
             </p>
+
           </div>
-      )}
+
+        )}
 
       {/* ERRO DE CONSULTA */}
 
       {!idInvalido &&
         estadoApi.status === "erro" && (
+
           <div
             role="alert"
             className="mb-8 rounded-md bg-[#F9D4D8] px-5 py-4 text-sm text-red-800"
           >
             {estadoApi.mensagem}
           </div>
-      )}
+
+        )}
 
       {/* ERRO NA OPERAÇÃO */}
 
       {erroOperacao && (
+
         <div
           role="alert"
           className="mb-8 rounded-md bg-[#F9D4D8] px-5 py-4 text-sm text-red-800"
         >
           {erroOperacao}
         </div>
+
       )}
 
       {/* CONFIRMAÇÃO DA OPERAÇÃO */}
 
       {mensagemOperacao && (
+
         <div
           role="status"
           className="mb-8 rounded-md bg-[#D0EEE8] px-5 py-4 text-sm font-semibold text-azul-1"
         >
           {mensagemOperacao}
         </div>
+
       )}
 
-      {/* REVISÃO APÓS FALHA DE ESCRITA */}
+      {/* CONFERÊNCIA APÓS FALHA */}
 
       {revisarAntesDeRepetir && (
+
         <div className="mb-8 rounded-md border border-[#E8D09E] bg-[#FFF0D4] px-5 py-4 text-sm text-azul-1">
 
           <p className="font-semibold">
@@ -2270,7 +2503,9 @@ function DetalhesTransacaoApi({
             </Button>
 
           </div>
+
         </div>
+
       )}
 
       {/* DADOS DA TRANSAÇÃO */}
@@ -2303,11 +2538,9 @@ function DetalhesTransacaoApi({
             />
 
             <CampoStatus
-              status={
-                obterStatusTransacaoApi(
-                  transacao
-                )
-              }
+              status={obterStatusTransacaoApi(
+                transacao
+              )}
             />
 
           </section>
@@ -2334,11 +2567,7 @@ function DetalhesTransacaoApi({
               valor="—"
             />
 
-            {/* BOTÕES DE AÇÃO */}
-
             <div className="flex items-center gap-3">
-
-              {/* EDIÇÃO GERAL INDISPONÍVEL */}
 
               <Button
                 type="button"
@@ -2349,8 +2578,6 @@ function DetalhesTransacaoApi({
               >
                 Editar
               </Button>
-
-              {/* CANCELAR TRANSAÇÃO */}
 
               <Button
                 type="button"
@@ -2365,11 +2592,11 @@ function DetalhesTransacaoApi({
                 }
                 className="h-9 px-4 text-sm"
               >
+
                 {operacao === "cancelar"
-
                   ? "Cancelando..."
-
                   : "Cancelar"}
+
               </Button>
 
             </div>
@@ -2398,10 +2625,12 @@ function DetalhesTransacaoApi({
                 valor: itensSemStatus.length,
               },
             ].map((indicador) => (
+
               <div
                 key={indicador.titulo}
                 className="flex min-h-[100px] flex-col justify-between rounded-md bg-card p-5"
               >
+
                 <p className="text-sm font-medium text-gray-700">
                   {indicador.titulo}
                 </p>
@@ -2409,7 +2638,9 @@ function DetalhesTransacaoApi({
                 <p className="text-3xl font-bold text-azul-1">
                   {indicador.valor}
                 </p>
+
               </div>
+
             ))}
 
           </section>
@@ -2425,35 +2656,34 @@ function DetalhesTransacaoApi({
             {/* ADICIONAR BOLSA */}
 
             {podeAdicionar && (
+
               <div className="mb-8 rounded-md border border-gray-300 bg-card p-5">
 
                 <h3 className="mb-5 text-lg font-semibold text-azul-1">
                   Adicionar bolsa
                 </h3>
 
-                {/* CARREGAMENTO */}
-
                 {estadoEstoque.status === "carregando" && (
+
                   <p
                     role="status"
                     className="mb-4 text-sm text-gray-600"
                   >
                     Carregando bolsas disponíveis...
                   </p>
+
                 )}
 
-                {/* ERRO NA CONSULTA */}
-
                 {estadoEstoque.status === "erro" && (
+
                   <p
                     role="alert"
                     className="mb-4 rounded-md bg-[#F9D4D8] px-4 py-3 text-sm text-red-800"
                   >
                     {estadoEstoque.mensagem}
                   </p>
-                )}
 
-                {/* FORMULÁRIO DE INCLUSÃO */}
+                )}
 
                 <div className="grid grid-cols-[1.5fr_1fr_auto] items-end gap-5">
 
@@ -2485,24 +2715,30 @@ function DetalhesTransacaoApi({
                     >
 
                       <option value="">
+
                         {estadoEstoque.status === "sucesso" &&
                         bolsasDisponiveis.length === 0
 
                           ? "Nenhuma bolsa disponível"
 
                           : "Selecione uma bolsa"}
+
                       </option>
 
                       {bolsasDisponiveis.map(
                         (registro) => (
+
                           <option
                             key={registro.estoque_id}
                             value={registro.estoque_id}
                           >
+
                             Bolsa {registro.bolsa_id}
                             {" — "}
                             Estoque {registro.estoque_id}
+
                           </option>
+
                         )
                       )}
 
@@ -2541,7 +2777,7 @@ function DetalhesTransacaoApi({
 
                   </div>
 
-                  {/* BOTÃO DE INCLUSÃO */}
+                  {/* BOTÃO ADICIONAR BOLSA */}
 
                   <Button
                     type="button"
@@ -2553,8 +2789,9 @@ function DetalhesTransacaoApi({
                       estadoEstoque.status !== "sucesso" ||
                       !bolsasDisponiveis.some(
                         (registro) =>
-                          String(registro.estoque_id) ===
-                          estoqueSelecionado
+                          String(
+                            registro.estoque_id
+                          ) === estoqueSelecionado
                       ) ||
                       !destino.trim()
                     }
@@ -2562,16 +2799,16 @@ function DetalhesTransacaoApi({
                       void adicionarBolsaReal()
                     }
                   >
+
                     {operacao === "adicionar"
 
                       ? "Adicionando..."
 
                       : "+ Adicionar bolsa"}
+
                   </Button>
 
                 </div>
-
-                {/* ORIENTAÇÃO OPERACIONAL */}
 
                 <p className="mt-4 text-sm text-gray-600">
                   A inclusão registra imediatamente a saída
@@ -2580,6 +2817,7 @@ function DetalhesTransacaoApi({
                 </p>
 
               </div>
+
             )}
 
             {/* TABELA DE ITENS */}
@@ -2617,16 +2855,16 @@ function DetalhesTransacaoApi({
                     </th>
 
                     {possuiPermissao && (
+
                       <th className="px-4 py-3">
                         Ações
                       </th>
+
                     )}
 
                   </tr>
 
                 </thead>
-
-                {/* REGISTROS */}
 
                 <tbody>
 
@@ -2648,10 +2886,13 @@ function DetalhesTransacaoApi({
                       <td className="px-4 font-semibold">
 
                         {ocupado ? (
+
                           <span className="text-azul-1">
                             {item.bolsa_id}
                           </span>
+
                         ) : (
+
                           <Link
                             href={`/admin/estoque/consulta/detalhe?id=${encodeURIComponent(
                               String(item.estoque_id)
@@ -2662,6 +2903,7 @@ function DetalhesTransacaoApi({
                           >
                             {item.bolsa_id}
                           </Link>
+
                         )}
 
                       </td>
@@ -2675,16 +2917,20 @@ function DetalhesTransacaoApi({
                       {/* DESTINO */}
 
                       <td className="px-4 font-medium">
+
                         {item.transacao_item_destino.trim() ||
                           "—"}
+
                       </td>
 
                       {/* DATA DA SAÍDA */}
 
                       <td className="px-4 font-medium">
+
                         {formatarDataSaidaApi(
                           item.transacao_item_data_saida
                         )}
+
                       </td>
 
                       {/* SITUAÇÃO */}
@@ -2701,7 +2947,11 @@ function DetalhesTransacaoApi({
                               : "bg-gray-200"
                           }`}
                         >
-                          {obterStatusItemApi(item)}
+
+                          {obterStatusItemApi(
+                            item
+                          )}
+
                         </span>
 
                       </td>
@@ -2763,10 +3013,10 @@ function DetalhesTransacaoApi({
 
                   ))}
 
-                  {/* NENHUM ITEM VINCULADO */}
-
                   {itens.length === 0 && (
+
                     <tr>
+
                       <td
                         colSpan={
                           possuiPermissao ? 7 : 6
@@ -2775,7 +3025,9 @@ function DetalhesTransacaoApi({
                       >
                         Nenhuma bolsa vinculada à transação.
                       </td>
+
                     </tr>
+
                   )}
 
                 </tbody>
@@ -2784,13 +3036,13 @@ function DetalhesTransacaoApi({
 
             </div>
 
-            {/* ORIENTAÇÃO PARA CONSULTA */}
-
             {itens.length > 0 && (
+
               <p className="mt-3 text-sm text-gray-600">
                 Clique no ID de uma bolsa para consultar
                 seus detalhes e histórico de movimentações.
               </p>
+
             )}
 
           </section>
@@ -2820,46 +3072,122 @@ function DetalhesTransacaoApi({
 // PREPARAR PARÂMETROS RECEBIDOS PELA URL
 //
 // A propriedade key reinicia os estados quando
-// outra transação é consultada.
+// o identificador ou a origem são alterados.
+//
+// Nenhum identificador local é enviado à API.
 // ======================================================
 
 function DetalhesTransacaoComParametros() {
-  const parametros = useSearchParams();
+  const parametros =
+    useSearchParams();
+
+  const router =
+    useRouter();
+
+  const {
+    noNavegador,
+    possuiSessao,
+  } = useUsuarioEstoque();
 
   const id =
     parametros.get("id") ?? "";
 
-  const dataReferencia = useSyncExternalStore(
-    inscreverNavegador,
-    obterDataHoje,
-    obterSnapshotServidor
-  );
+  const origem =
+    parametros.get("origem") ?? "";
 
-  if (!USAR_MOCK) {
+  const origemDemonstrativa =
+    origem === "demonstracao";
+
+  const dataReferencia =
+    useSyncExternalStore(
+      inscreverNavegador,
+      obterDataHoje,
+      obterSnapshotServidor
+    );
+
+  // PROTEGER TODAS AS CONSULTAS NO SENAC
+
+  useEffect(() => {
+    if (
+      !USAR_MOCK &&
+      noNavegador &&
+      !possuiSessao
+    ) {
+      router.replace("/admin/login");
+    }
+  }, [
+    noNavegador,
+    possuiSessao,
+    router,
+  ]);
+
+  if (
+    !USAR_MOCK &&
+    (!noNavegador || !possuiSessao)
+  ) {
+    return null;
+  }
+
+  // MODO LOCALHOST
+
+  if (USAR_MOCK) {
+    if (!dataReferencia) {
+      return null;
+    }
+
     return (
-      <DetalhesTransacaoApi
-        key={id}
+      <DetalhesTransacaoLocal
+        key={`mock:${dataReferencia}:${id}`}
         id={id}
+        dataReferencia={dataReferencia}
       />
     );
   }
 
-  if (!dataReferencia) {
-    return null;
+  // CONSULTA DA BASE COMPLEMENTAR
+
+  if (origemDemonstrativa) {
+    if (!USAR_DEMONSTRACAO) {
+      return (
+        <EstruturaDetalhes>
+
+          <div
+            role="alert"
+            className="rounded-md bg-[#FFF0D4] px-5 py-4 text-sm text-azul-1"
+          >
+            Transação não encontrada.
+          </div>
+
+        </EstruturaDetalhes>
+      );
+    }
+
+    if (!dataReferencia) {
+      return null;
+    }
+
+    return (
+      <DetalhesTransacaoLocal
+        key={`${origem}:${dataReferencia}:${id}`}
+        id={id}
+        dataReferencia={dataReferencia}
+        origemDemonstrativa
+      />
+    );
   }
 
+  // CONSULTA REAL DA API
+
   return (
-    <DetalhesTransacaoMock
-      key={`${dataReferencia}:${id}`}
+    <DetalhesTransacaoApi
+      key={`api:${id}`}
       id={id}
-      dataReferencia={dataReferencia}
     />
   );
 }
 
 // ======================================================
-// Suspense necessário para exportação estática
-// da página que utiliza useSearchParams.
+// SUSPENSE NECESSÁRIO PARA EXPORTAÇÃO ESTÁTICA
 // ======================================================
 
 export default function DetalhesTransacaoPage() {

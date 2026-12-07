@@ -10,22 +10,30 @@ import {
   useMemo,
   useState,
   useSyncExternalStore,
+  type FormEvent,
 } from "react";
-
-import type { FormEvent } from "react";
 
 // ======================================================
 // MS2 - ESTOQUE
-// Componentes compartilhados da Bia
+// COMPONENTES COMPARTILHADOS
 // ======================================================
 
 import { MENU_ESTOQUE } from "@/auth/menus";
-import { lerSessao, CARGO_POR_PERFIL } from "@/auth/sessao";
+
+import {
+  lerSessao,
+  CARGO_POR_PERFIL,
+} from "@/auth/sessao";
+
 import { Sidebar } from "@/components/layout/Sidebar";
-import { Button, ButtonLink } from "@/components/ui/Button";
+
+import {
+  Button,
+  ButtonLink,
+} from "@/components/ui/Button";
 
 // ======================================================
-// Configuração compartilhada da API
+// CONFIGURAÇÃO COMPARTILHADA DA API
 // ======================================================
 
 import {
@@ -34,7 +42,7 @@ import {
 } from "@/services/api";
 
 // ======================================================
-// Serviços de comunicação com a API real
+// SERVIÇOS DE COMUNICAÇÃO COM A API
 // ======================================================
 
 import {
@@ -50,7 +58,7 @@ import type {
 } from "@/services/estoqueService";
 
 // ======================================================
-// Base compartilhada de bolsas simuladas
+// BASE COMPARTILHADA DE BOLSAS
 // ======================================================
 
 import {
@@ -60,7 +68,7 @@ import {
 } from "@/data/estoque/bolsas";
 
 // ======================================================
-// Base compartilhada de transações simuladas
+// BASE COMPARTILHADA DE TRANSAÇÕES
 // ======================================================
 
 import {
@@ -70,6 +78,27 @@ import {
   EVENTO_TRANSACOES_ALTERADAS,
   type Transacao,
 } from "@/data/estoque/transacoes";
+
+// ======================================================
+// BASE COMPLEMENTAR DO MS2
+// ======================================================
+
+import {
+  USAR_DADOS_DEMONSTRACAO_MS2,
+  obterTransacoesDemonstracao,
+} from "@/data/estoque/demonstracao";
+
+// ======================================================
+// CONFIGURAÇÃO INTERNA
+// ======================================================
+
+const USAR_DEMONSTRACAO =
+  !USAR_MOCK &&
+  USAR_DADOS_DEMONSTRACAO_MS2;
+
+const POSSUI_BASE_COMPLEMENTAR =
+  USAR_MOCK ||
+  USAR_DEMONSTRACAO;
 
 // ======================================================
 // TIPOS DE DADOS
@@ -108,8 +137,12 @@ type DadosGraficoBarras = {
 
 type Indicador = {
   titulo: string;
-  valor: number;
+  valor: number | string;
 };
+
+type FonteRelatorio =
+  | "complementar"
+  | "api";
 
 // ======================================================
 // CONFIGURAÇÃO DOS FILTROS
@@ -134,8 +167,8 @@ const TIPOS_TRANSACAO_MOCK = [
 // ======================================================
 // IDENTIFICAÇÃO DO NAVEGADOR
 //
-// Evita acessar o sessionStorage durante a
-// geração estática das páginas.
+// Evita acessar o sessionStorage durante
+// a geração estática das páginas.
 // ======================================================
 
 function inscreverNavegador() {
@@ -155,10 +188,12 @@ function obterSnapshotServidor() {
 }
 
 // ======================================================
-// MONITORAR ALTERAÇÕES NAS TRANSAÇÕES SIMULADAS
+// MONITORAR ALTERAÇÕES NAS TRANSAÇÕES LOCAIS
 // ======================================================
 
-function inscreverTransacoes(atualizar: () => void) {
+function inscreverTransacoes(
+  atualizar: () => void
+) {
   if (!USAR_MOCK) {
     return () => {};
   }
@@ -180,8 +215,20 @@ function inscreverTransacoes(atualizar: () => void) {
 // FORMATAR DATA PARA APRESENTAÇÃO
 // ======================================================
 
-function formatarData(data: string): string {
-  const [ano, mes, dia] = data.split("-");
+function formatarData(
+  data: string
+): string {
+  const correspondencia =
+    /^(\d{4})-(\d{2})-(\d{2})$/.exec(
+      data
+    );
+
+  if (!correspondencia) {
+    return "—";
+  }
+
+  const [, ano, mes, dia] =
+    correspondencia;
 
   return `${dia}/${mes}/${ano}`;
 }
@@ -190,7 +237,9 @@ function formatarData(data: string): string {
 // NORMALIZAR TEXTO
 // ======================================================
 
-function normalizarTexto(valor: string): string {
+function normalizarTexto(
+  valor: string
+): string {
   return valor
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
@@ -199,9 +248,12 @@ function normalizarTexto(valor: string): string {
 }
 
 // ======================================================
-// VERIFICAR PERÍODO DAS TRANSAÇÕES SIMULADAS
+// VERIFICAR PERÍODO DAS TRANSAÇÕES
 //
-// Os registros são filtrados pela data da transação.
+// Últimos 7, 30 ou 90 dias.
+//
+// Considera a data da transação e inclui
+// o dia atual.
 // ======================================================
 
 function atendePeriodo(
@@ -213,20 +265,28 @@ function atendePeriodo(
     return true;
   }
 
-  if (!dataReferencia || !dataTransacao) {
+  if (
+    !dataReferencia ||
+    !dataTransacao
+  ) {
     return false;
   }
 
   const referencia =
-    converterDataParaUTC(dataReferencia);
+    converterDataParaUTC(
+      dataReferencia
+    );
 
   const data =
-    converterDataParaUTC(dataTransacao);
+    converterDataParaUTC(
+      dataTransacao
+    );
 
-  const diferencaDias = Math.floor(
-    (referencia - data) /
+  const diferencaDias =
+    Math.floor(
+      (referencia - data) /
       MILISSEGUNDOS_POR_DIA
-  );
+    );
 
   return (
     diferencaDias >= 0 &&
@@ -236,9 +296,6 @@ function atendePeriodo(
 
 // ======================================================
 // IDENTIFICAR TIPO DE TRANSAÇÃO RECEBIDO DA API
-//
-// Não cria classificações que não existam
-// nos registros consultados.
 // ======================================================
 
 function obterTipoTransacaoApi(
@@ -251,16 +308,20 @@ function obterTipoTransacaoApi(
 }
 
 // ======================================================
-// IDENTIFICAR STATUS ADMINISTRATIVO REAL
+// IDENTIFICAR STATUS DA TRANSAÇÃO
 //
-// Ativa não significa necessariamente concluída,
-// entregue ou pendente.
+// Ativa não significa necessariamente uma
+// transação concluída ou entregue.
 // ======================================================
 
 function obterStatusTransacaoApi(
   transacao: TransacaoApi
 ): string {
-  if (transacaoCanceladaApi(transacao)) {
+  if (
+    transacaoCanceladaApi(
+      transacao
+    )
+  ) {
     return "Cancelada";
   }
 
@@ -284,16 +345,6 @@ function obterStatusTransacaoApi(
 // ======================================================
 // MS2 - ESTOQUE
 // GRÁFICO DE ROSCA
-//
-// MODO MOCK:
-// Entradas e saídas.
-//
-// MODO REAL:
-// Transações ativas, canceladas e outras.
-//
-// Os deslocamentos são calculados sem modificar
-// variáveis externas ao map, respeitando a regra
-// react-hooks/immutability.
 // ======================================================
 
 function GraficoRosca({
@@ -301,53 +352,61 @@ function GraficoRosca({
 }: {
   segmentos: SegmentoGrafico[];
 }) {
-  const total = segmentos.reduce(
-    (soma, segmento) =>
-      soma + segmento.quantidade,
-    0
-  );
+  const total =
+    segmentos.reduce(
+      (soma, segmento) =>
+        soma + segmento.quantidade,
+      0
+    );
 
   const raio = 75;
 
   const circunferencia =
     2 * Math.PI * raio;
 
-  const partes = segmentos.map(
-    (segmento, index) => {
-      const comprimento =
-        total > 0
-          ? (segmento.quantidade / total) *
-            circunferencia
-          : 0;
+  const partes =
+    segmentos.map(
+      (segmento, index) => {
+        const comprimento =
+          total > 0
+            ? (
+                segmento.quantidade /
+                total
+              ) * circunferencia
+            : 0;
 
-      const quantidadeAnterior = segmentos
-        .slice(0, index)
-        .reduce(
-          (soma, anterior) =>
-            soma + anterior.quantidade,
-          0
-        );
+        const quantidadeAnterior =
+          segmentos
+            .slice(0, index)
+            .reduce(
+              (soma, anterior) =>
+                soma + anterior.quantidade,
+              0
+            );
 
-      const deslocamento =
-        total > 0
-          ? -(quantidadeAnterior / total) *
-            circunferencia
-          : 0;
+        const deslocamento =
+          total > 0
+            ? -(
+                quantidadeAnterior /
+                total
+              ) * circunferencia
+            : 0;
 
-      return {
-        ...segmento,
-        comprimento,
-        deslocamento,
-      };
-    }
-  );
+        return {
+          ...segmento,
+          comprimento,
+          deslocamento,
+        };
+      }
+    );
 
-  const descricao = segmentos
-    .map(
-      (segmento) =>
-        `${segmento.nome}: ${segmento.quantidade}`
-    )
-    .join(", ");
+  const descricao =
+    segmentos
+      .map(
+        (segmento) =>
+          `${segmento.nome}: ${segmento.quantidade}`
+      )
+      .join(", ");
 
   return (
     <div className="flex flex-col items-center">
@@ -370,11 +429,12 @@ function GraficoRosca({
           strokeWidth="38"
         />
 
-        {/* SEGMENTOS */}
+        {/* SEGMENTOS DO GRÁFICO */}
 
         {partes.map(
           (parte) =>
             parte.comprimento > 0 && (
+
               <circle
                 key={parte.nome}
                 cx="110"
@@ -392,6 +452,7 @@ function GraficoRosca({
                 }
                 transform="rotate(-90 110 110)"
               />
+
             )
         )}
 
@@ -404,10 +465,15 @@ function GraficoRosca({
           strokeLinecap="round"
           strokeLinejoin="round"
         >
+
           <path d="M97 105 H122 L116 99" />
+
           <path d="M122 105 L116 111" />
+
           <path d="M123 118 H98 L104 112" />
+
           <path d="M98 118 L104 124" />
+
         </g>
 
       </svg>
@@ -416,47 +482,52 @@ function GraficoRosca({
 
       <div className="mt-3 w-full max-w-[260px] space-y-3">
 
-        {segmentos.map((segmento) => (
+        {segmentos.map(
+          (segmento) => (
 
-          <div
-            key={segmento.nome}
-            className="flex items-center gap-3 text-sm text-preto"
-          >
-
-            <span
-              className="h-4 w-4 shrink-0 rounded-full"
-              style={{
-                backgroundColor: segmento.cor,
-              }}
-            />
-
-            <span className="flex-1">
-              {segmento.nome}
-            </span>
-
-            <span
-              className="font-medium"
-              title={`${segmento.quantidade} transação(ões)`}
+            <div
+              key={segmento.nome}
+              className="flex items-center gap-3 text-sm text-preto"
             >
 
-              {segmento.quantidade}
+              <span
+                className="h-4 w-4 shrink-0 rounded-full"
+                style={{
+                  backgroundColor:
+                    segmento.cor,
+                }}
+              />
 
-              {" — "}
+              <span className="flex-1">
 
-              {total > 0
+                {segmento.nome}
 
-                ? `${Math.round(
-                    (segmento.quantidade / total) *
-                      100
-                  )}%`
+              </span>
 
-                : "—"}
+              <span
+                className="font-medium"
+                title={`${segmento.quantidade} transação(ões)`}
+              >
 
-            </span>
+                {segmento.quantidade}
 
-          </div>
+                {" — "}
 
-        ))}
+                {total > 0
+                  ? `${Math.round(
+                      (
+                        segmento.quantidade /
+                        total
+                      ) * 100
+                    )}%`
+                  : "—"}
+
+              </span>
+
+            </div>
+
+          )
+        )}
 
       </div>
 
@@ -468,11 +539,7 @@ function GraficoRosca({
 // MS2 - ESTOQUE
 // GRÁFICO DE BARRAS
 //
-// MODO MOCK:
-// Transações agrupadas por data.
-//
-// MODO REAL:
-// Transações agrupadas pelo tipo registrado.
+// Preserva o layout e as cores originais.
 // ======================================================
 
 function GraficoBarras({
@@ -482,16 +549,24 @@ function GraficoBarras({
 }) {
   const alturaMaxima = 240;
 
-  const maiorQuantidade = dados.reduce(
-    (maior, item) =>
-      Math.max(maior, item.quantidade),
-    0
-  );
+  const maiorQuantidade =
+    dados.reduce(
+      (maior, item) =>
+        Math.max(
+          maior,
+          item.quantidade
+        ),
+      0
+    );
 
-  const intervalo = Math.max(
-    1,
-    Math.ceil(maiorQuantidade / 4)
-  );
+  const intervalo =
+    Math.max(
+      1,
+
+      Math.ceil(
+        maiorQuantidade / 4
+      )
+    );
 
   const limiteEixo =
     intervalo * 4;
@@ -504,30 +579,36 @@ function GraficoBarras({
     0,
   ];
 
-  const larguraMinima = dados.reduce(
-    (largura, item) =>
-      largura +
-      Math.max(
-        90,
-        item.rotulo.length * 7
-      ),
-    0
-  );
+  const larguraMinima =
+    dados.reduce(
+      (largura, item) =>
+        largura +
+        Math.max(
+          90,
+
+          item.rotulo.length * 7
+        ),
+
+      0
+    );
 
   if (dados.length === 0) {
     return (
       <div className="flex h-[280px] items-center justify-center text-center text-sm text-gray-600">
+
         Nenhum registro disponível para o gráfico.
+
       </div>
     );
   }
 
   return (
-    <div className="w-full overflow-x-auto">
+    <div className="w-full overflow-x-auto pt-6">
 
       <div
         style={{
-          minWidth: larguraMinima,
+          minWidth:
+            larguraMinima,
         }}
       >
 
@@ -538,17 +619,22 @@ function GraficoBarras({
           <div
             className="flex w-8 shrink-0 flex-col justify-between text-right text-sm text-gray-700"
             style={{
-              height: alturaMaxima,
+              height:
+                alturaMaxima,
             }}
           >
 
-            {escalaVertical.map((valor) => (
+            {escalaVertical.map(
+              (valor) => (
 
-              <span key={valor}>
-                {valor}
-              </span>
+                <span key={valor}>
 
-            ))}
+                  {valor}
+
+                </span>
+
+              )
+            )}
 
           </div>
 
@@ -557,7 +643,8 @@ function GraficoBarras({
           <div
             className="relative min-w-0 flex-1 border-b border-l border-gray-300"
             style={{
-              height: alturaMaxima,
+              height:
+                alturaMaxima,
             }}
           >
 
@@ -581,39 +668,46 @@ function GraficoBarras({
 
             <div className="absolute inset-0 flex items-end justify-around gap-3 px-3">
 
-              {dados.map((item) => {
-                const altura =
-                  (item.quantidade / limiteEixo) *
-                  100;
+              {dados.map(
+                (item) => {
+                  const altura =
+                    (
+                      item.quantidade /
+                      limiteEixo
+                    ) * 100;
 
-                return (
-                  <div
-                    key={item.rotulo}
-                    className="flex h-full min-w-0 flex-1 items-end justify-center"
-                  >
-
+                  return (
                     <div
-                      title={`${item.rotulo}: ${item.quantidade} transações`}
-                      aria-label={`${item.rotulo}: ${item.quantidade} transações`}
-                      className="relative w-full max-w-[46px] bg-[#14528F]"
-                      style={{
-                        height: `${altura}%`,
-                      }}
+                      key={item.rotulo}
+                      className="flex h-full min-w-0 flex-1 items-end justify-center"
                     >
 
-                      {item.quantidade > 0 && (
+                      <div
+                        title={`${item.rotulo}: ${item.quantidade} transações`}
+                        aria-label={`${item.rotulo}: ${item.quantidade} transações`}
+                        className="relative w-full max-w-[46px] bg-[#14528F]"
+                        style={{
+                          height:
+                            `${altura}%`,
+                        }}
+                      >
 
-                        <span className="absolute -top-5 left-1/2 -translate-x-1/2 text-xs font-semibold text-preto">
-                          {item.quantidade}
-                        </span>
+                        {item.quantidade > 0 && (
 
-                      )}
+                          <span className="absolute -top-5 left-1/2 -translate-x-1/2 text-xs font-semibold text-preto">
+
+                            {item.quantidade}
+
+                          </span>
+
+                        )}
+
+                      </div>
 
                     </div>
-
-                  </div>
-                );
-              })}
+                  );
+                }
+              )}
 
             </div>
 
@@ -625,17 +719,21 @@ function GraficoBarras({
 
         <div className="ml-11 mt-3 flex justify-around gap-3 px-3">
 
-          {dados.map((item) => (
+          {dados.map(
+            (item) => (
 
-            <div
-              key={item.rotulo}
-              title={item.rotulo}
-              className="min-w-0 flex-1 break-words text-center text-xs font-medium text-preto"
-            >
-              {item.rotulo}
-            </div>
+              <div
+                key={item.rotulo}
+                title={item.rotulo}
+                className="min-w-0 flex-1 break-words text-center text-xs font-medium text-preto"
+              >
 
-          ))}
+                {item.rotulo}
+
+              </div>
+
+            )
+          )}
 
         </div>
 
@@ -646,19 +744,72 @@ function GraficoBarras({
 }
 
 // ======================================================
+// CARD DE INDICADOR
+// ======================================================
+
+function CardIndicador({
+  titulo,
+  valor,
+  carregado,
+  complementar = false,
+  indisponivel = false,
+}: {
+  titulo: string;
+  valor: number | string;
+  carregado: boolean;
+  complementar?: boolean;
+  indisponivel?: boolean;
+}) {
+  const classeValor =
+    indisponivel
+
+      ? "text-3xl font-bold text-gray-400"
+
+      : complementar
+
+        ? "text-3xl font-bold text-azul-1"
+
+        : "text-4xl font-bold text-azul-2";
+
+  return (
+    <div className="flex min-h-[100px] flex-col justify-between bg-card p-5">
+
+      <h2 className="text-sm font-medium text-gray-800">
+
+        {titulo}
+
+      </h2>
+
+      <p className={classeValor}>
+
+        {carregado
+          ? valor
+          : "—"}
+
+      </p>
+
+    </div>
+  );
+}
+
+// ======================================================
 // MS2 - ESTOQUE
 // RELATÓRIO DE TRANSAÇÕES
 //
-// MODO MOCK:
-// Utiliza a base compartilhada de transações.
+// Preserva:
+// - Autenticação JWT;
+// - Consulta automática da API;
+// - Filtros por período;
+// - Filtros por tipo sanguíneo;
+// - Filtros por tipo de transação;
+// - Filtros por status;
+// - Indicadores;
+// - Gráfico de rosca;
+// - Gráfico de barras;
+// - Distribuição por tipo;
+// - Navegação entre relatórios.
 //
-// MODO REAL:
-// Consulta automaticamente GET /transacoes.
-//
-// Não utiliza dados simulados como alternativa
-// para respostas vazias ou erros da API real.
-//
-// Toda a integração ocorre de forma transparente.
+// Os conjuntos de dados permanecem separados.
 // ======================================================
 
 export default function RelatorioTransacoesPage() {
@@ -667,37 +818,44 @@ export default function RelatorioTransacoesPage() {
   // NAVEGAÇÃO
   // ====================================================
 
-  const router = useRouter();
+  const router =
+    useRouter();
 
   // ====================================================
   // RECUPERAR USUÁRIO AUTENTICADO
   // ====================================================
 
-  const noNavegador = useSyncExternalStore(
-    inscreverNavegador,
-    estaNoNavegador,
-    estaNoServidor
-  );
+  const noNavegador =
+    useSyncExternalStore(
+      inscreverNavegador,
+      estaNoNavegador,
+      estaNoServidor
+    );
 
-  const sessao = noNavegador
-    ? lerSessao()
-    : null;
+  const sessao =
+    noNavegador
+      ? lerSessao()
+      : null;
 
   const possuiSessao =
-    Boolean(sessao?.token);
+    Boolean(
+      sessao?.token
+    );
 
   const usuarioEstoque = {
-    nome: sessao?.nome ?? "",
+    nome:
+      sessao?.nome ?? "",
 
-    cargo: sessao
-      ? CARGO_POR_PERFIL[sessao.perfil]
-      : "",
+    cargo:
+      sessao
+        ? CARGO_POR_PERFIL[
+            sessao.perfil
+          ]
+        : "",
   };
 
   // ====================================================
-  // REDIRECIONAMENTO AUTOMÁTICO PARA LOGIN
-  //
-  // Preserva o basePath /hemovida em produção.
+  // REDIRECIONAR AUTOMATICAMENTE PARA LOGIN
   // ====================================================
 
   useEffect(() => {
@@ -706,8 +864,11 @@ export default function RelatorioTransacoesPage() {
       noNavegador &&
       !possuiSessao
     ) {
-      router.replace("/admin/login");
+      router.replace(
+        "/admin/login"
+      );
     }
+
   }, [
     noNavegador,
     possuiSessao,
@@ -715,26 +876,28 @@ export default function RelatorioTransacoesPage() {
   ]);
 
   // ====================================================
-  // DATA DE REFERÊNCIA DO MODO MOCK
+  // DATA DE REFERÊNCIA
   //
-  // Obtida no navegador, evitando utilizar a data
-  // em que o build estático foi executado.
+  // Obtida diretamente no navegador.
   // ====================================================
 
-  const dataReferencia = useSyncExternalStore(
-    inscreverNavegador,
-    obterDataHoje,
-    obterSnapshotServidor
-  );
+  const dataReferencia =
+    useSyncExternalStore(
+      inscreverNavegador,
+      obterDataHoje,
+      obterSnapshotServidor
+    );
 
   // ====================================================
   // ESTADO DA CONSULTA REAL
   // ====================================================
 
-  const [estadoApi, setEstadoApi] =
-    useState<EstadoRelatorioApi>({
-      status: "carregando",
-    });
+  const [
+    estadoApi,
+    setEstadoApi,
+  ] = useState<EstadoRelatorioApi>({
+    status: "carregando",
+  });
 
   // ====================================================
   // CONSULTAR AUTOMATICAMENTE AS TRANSAÇÕES
@@ -743,8 +906,6 @@ export default function RelatorioTransacoesPage() {
   //
   // Utiliza a autenticação JWT configurada
   // no serviço compartilhado api.ts.
-  //
-  // Não depende de botão de atualização manual.
   // ====================================================
 
   useEffect(() => {
@@ -760,6 +921,9 @@ export default function RelatorioTransacoesPage() {
 
     async function carregarTransacoesApi() {
       try {
+
+        // EXECUTAR GET REAL
+
         const registros =
           await consultarTransacoesApi();
 
@@ -769,6 +933,7 @@ export default function RelatorioTransacoesPage() {
 
         setEstadoApi({
           status: "sucesso",
+
           registros,
         });
 
@@ -784,7 +949,9 @@ export default function RelatorioTransacoesPage() {
           erro instanceof ErroDeApi &&
           erro.status === 401
         ) {
-          router.replace("/admin/login");
+          router.replace(
+            "/admin/login"
+          );
 
           return;
         }
@@ -829,356 +996,564 @@ export default function RelatorioTransacoesPage() {
   ]);
 
   // ====================================================
-  // OBTER TRANSAÇÕES SIMULADAS
-  //
-  // Utiliza a mesma base compartilhada das demais
-  // telas do MS2 Estoque.
+  // OBTER TRANSAÇÕES DO MOCK LOCAL
   // ====================================================
 
-  const obterSnapshotTransacoes = useCallback(() => {
-    if (!USAR_MOCK || !dataReferencia) {
-      return "";
-    }
+  const obterSnapshotTransacoes =
+    useCallback(() => {
+      if (
+        !USAR_MOCK ||
+        !dataReferencia
+      ) {
+        return "";
+      }
 
-    return JSON.stringify(
-      obterTransacoes(dataReferencia)
+      return JSON.stringify(
+        obterTransacoes(
+          dataReferencia
+        )
+      );
+
+    }, [
+      dataReferencia,
+    ]);
+
+  // ====================================================
+  // MONITORAR ALTERAÇÕES NAS TRANSAÇÕES
+  // ====================================================
+
+  const snapshotTransacoes =
+    useSyncExternalStore(
+      inscreverTransacoes,
+      obterSnapshotTransacoes,
+      obterSnapshotServidor
     );
 
-  }, [dataReferencia]);
-
-  const snapshotTransacoes = useSyncExternalStore(
-    inscreverTransacoes,
-    obterSnapshotTransacoes,
-    obterSnapshotServidor
-  );
-
-  const transacoesMock = useMemo<Transacao[]>(() => {
-    if (!USAR_MOCK || !snapshotTransacoes) {
-      return [];
-    }
-
-    return JSON.parse(
-      snapshotTransacoes
-    ) as Transacao[];
-
-  }, [snapshotTransacoes]);
-
   // ====================================================
-  // OBTER REGISTROS REAIS
+  // CONVERTER SNAPSHOT
   // ====================================================
 
-  const transacoesApi = useMemo(() => {
-    if (
-      USAR_MOCK ||
-      !possuiSessao ||
-      estadoApi.status !== "sucesso"
-    ) {
-      return [];
-    }
+  const transacoesMock =
+    useMemo<Transacao[]>(
+      () => {
+        if (
+          !USAR_MOCK ||
+          !snapshotTransacoes
+        ) {
+          return [];
+        }
 
-    return estadoApi.registros;
+        return JSON.parse(
+          snapshotTransacoes
+        ) as Transacao[];
+      },
 
-  }, [
-    estadoApi,
-    possuiSessao,
-  ]);
+      [
+        snapshotTransacoes,
+      ]
+    );
 
   // ====================================================
-  // IDENTIFICAR SITUAÇÃO DA CONSULTA
+  // OBTER BASE COMPLEMENTAR CENTRALIZADA
+  // ====================================================
+
+  const transacoesDemonstracao =
+    useMemo<Transacao[]>(
+      () => {
+        if (
+          !USAR_DEMONSTRACAO ||
+          !dataReferencia ||
+          !possuiSessao
+        ) {
+          return [];
+        }
+
+        return obterTransacoesDemonstracao(
+          dataReferencia
+        );
+      },
+
+      [
+        dataReferencia,
+        possuiSessao,
+      ]
+    );
+
+  // ====================================================
+  // SELECIONAR BASE LOCAL
+  // ====================================================
+
+  const transacoesLocais =
+    USAR_MOCK
+      ? transacoesMock
+      : transacoesDemonstracao;
+
+  // ====================================================
+  // OBTER REGISTROS RETORNADOS PELA API
+  // ====================================================
+
+  const transacoesApi =
+    useMemo<TransacaoApi[]>(
+      () => {
+        if (
+          USAR_MOCK ||
+          !possuiSessao ||
+          estadoApi.status !== "sucesso"
+        ) {
+          return [];
+        }
+
+        return estadoApi.registros;
+      },
+
+      [
+        estadoApi,
+        possuiSessao,
+      ]
+    );
+
+  // ====================================================
+  // IDENTIFICAR SITUAÇÃO DAS CONSULTAS
   // ====================================================
 
   const erroApi =
     !USAR_MOCK &&
     estadoApi.status === "erro"
-
       ? estadoApi.mensagem
-
       : null;
 
-  const dadosCarregados = USAR_MOCK
+  const dadosApiCarregados =
+    !USAR_MOCK &&
+    possuiSessao &&
+    estadoApi.status === "sucesso";
 
-    ? Boolean(
-        dataReferencia &&
-        snapshotTransacoes
-      )
+  const dadosLocaisCarregados =
+    USAR_MOCK
+      ? Boolean(
+          dataReferencia &&
+          snapshotTransacoes
+        )
+      : Boolean(
+          USAR_DEMONSTRACAO &&
+          dataReferencia &&
+          possuiSessao
+        );
 
-    : Boolean(
-        possuiSessao &&
-        estadoApi.status === "sucesso"
-      );
+  // ====================================================
+  // SELECIONAR A BASE DO RELATÓRIO
+  // ====================================================
+
+  const [
+    fonteRelatorio,
+    setFonteRelatorio,
+  ] = useState<FonteRelatorio>(
+    POSSUI_BASE_COMPLEMENTAR
+      ? "complementar"
+      : "api"
+  );
+
+  const consultarBaseLocal =
+    fonteRelatorio === "complementar" &&
+    POSSUI_BASE_COMPLEMENTAR;
+
+  const dadosCarregados =
+    consultarBaseLocal
+      ? dadosLocaisCarregados
+      : dadosApiCarregados;
 
   // ====================================================
   // ESTADOS DOS FILTROS
   // ====================================================
 
-  const [periodo, setPeriodo] =
-    useState(FILTROS_INICIAIS.periodo);
+  const [
+    periodo,
+    setPeriodo,
+  ] = useState(
+    FILTROS_INICIAIS.periodo
+  );
 
-  const [tipoSanguineo, setTipoSanguineo] =
-    useState(FILTROS_INICIAIS.tipoSanguineo);
+  const [
+    tipoSanguineo,
+    setTipoSanguineo,
+  ] = useState(
+    FILTROS_INICIAIS.tipoSanguineo
+  );
 
-  const [tipoTransacao, setTipoTransacao] =
-    useState(FILTROS_INICIAIS.tipoTransacao);
+  const [
+    tipoTransacao,
+    setTipoTransacao,
+  ] = useState(
+    FILTROS_INICIAIS.tipoTransacao
+  );
 
-  const [status, setStatus] =
-    useState(FILTROS_INICIAIS.status);
+  const [
+    status,
+    setStatus,
+  ] = useState(
+    FILTROS_INICIAIS.status
+  );
 
+  // ====================================================
   // FILTROS EFETIVAMENTE APLICADOS
-
-  const [filtros, setFiltros] =
-    useState<Filtros>(FILTROS_INICIAIS);
-
-  // ====================================================
-  // FILTRAR TRANSAÇÕES SIMULADAS
-  //
-  // Considera:
-  // - Período.
-  // - Tipo sanguíneo das bolsas vinculadas.
-  // - Tipo da transação.
-  // - Status.
   // ====================================================
 
-  const transacoesMockFiltradas = useMemo(() => {
-    if (!USAR_MOCK || !dataReferencia) {
-      return [];
-    }
-
-    return transacoesMock.filter((transacao) => {
-      const periodoValido = atendePeriodo(
-        transacao.data,
-        dataReferencia,
-        filtros.periodo
-      );
-
-      const tipoSanguineoValido =
-        filtros.tipoSanguineo === "Todos" ||
-
-        transacao.bolsas.some(
-          (bolsa) =>
-            bolsa.tipoSanguineo ===
-            filtros.tipoSanguineo
-        ) ||
-
-        (
-          transacao.bolsas.length === 0 &&
-          transacao.tipoSanguineo ===
-            filtros.tipoSanguineo
-        );
-
-      const tipoTransacaoValido =
-        filtros.tipoTransacao === "Todos" ||
-        transacao.tipo ===
-          filtros.tipoTransacao;
-
-      const statusValido =
-        filtros.status === "Todos" ||
-        transacao.status === filtros.status;
-
-      return (
-        periodoValido &&
-        tipoSanguineoValido &&
-        tipoTransacaoValido &&
-        statusValido
-      );
-    });
-
-  }, [
-    transacoesMock,
+  const [
     filtros,
-    dataReferencia,
-  ]);
+    setFiltros,
+  ] = useState<Filtros>(
+    FILTROS_INICIAIS
+  );
+
+  // ====================================================
+  // FILTRAR TRANSAÇÕES DA BASE LOCAL
+  // ====================================================
+
+  const transacoesLocaisFiltradas =
+    useMemo(() => {
+      if (
+        !POSSUI_BASE_COMPLEMENTAR ||
+        !dataReferencia
+      ) {
+        return [];
+      }
+
+      return transacoesLocais.filter(
+        (transacao) => {
+          const periodoValido =
+            atendePeriodo(
+              transacao.data,
+              dataReferencia,
+              filtros.periodo
+            );
+
+          const tipoSanguineoValido =
+            filtros.tipoSanguineo === "Todos" ||
+
+            transacao.bolsas.some(
+              (bolsa) =>
+                bolsa.tipoSanguineo ===
+                filtros.tipoSanguineo
+            ) ||
+
+            (
+              transacao.bolsas.length === 0 &&
+
+              transacao.tipoSanguineo ===
+                filtros.tipoSanguineo
+            );
+
+          const tipoTransacaoValido =
+            filtros.tipoTransacao === "Todos" ||
+
+            normalizarTexto(
+              transacao.tipo
+            ) ===
+
+            normalizarTexto(
+              filtros.tipoTransacao
+            );
+
+          const statusValido =
+            filtros.status === "Todos" ||
+
+            transacao.status ===
+              filtros.status;
+
+          return (
+            periodoValido &&
+            tipoSanguineoValido &&
+            tipoTransacaoValido &&
+            statusValido
+          );
+        }
+      );
+
+    }, [
+      transacoesLocais,
+      filtros,
+      dataReferencia,
+    ]);
 
   // ====================================================
   // IDENTIFICAR OS TIPOS DE TRANSAÇÃO DISPONÍVEIS
-  //
-  // As opções são obtidas dos registros retornados.
-  // Não cria tipos de transação fictícios.
   // ====================================================
 
-  const tiposTransacaoApi = useMemo(() => {
-    const tipos = transacoesApi.map(
-      obterTipoTransacaoApi
-    );
+  const tiposTransacaoApi =
+    useMemo(() => {
+      const tipos =
+        transacoesApi.map(
+          obterTipoTransacaoApi
+        );
 
-    const tiposUnicos =
-      Array.from(new Set(tipos));
+      return Array.from(
+        new Set(tipos)
+      ).sort(
+        (tipoA, tipoB) =>
+          tipoA.localeCompare(
+            tipoB,
+            "pt-BR"
+          )
+      );
 
-    return tiposUnicos.sort(
-      (tipoA, tipoB) =>
-        tipoA.localeCompare(tipoB, "pt-BR")
-    );
-
-  }, [transacoesApi]);
-
-  const tiposDisponiveis = USAR_MOCK
-
-    ? TIPOS_TRANSACAO_MOCK
-
-    : tiposTransacaoApi;
+    }, [
+      transacoesApi,
+    ]);
 
   // ====================================================
-  // FILTRAR TRANSAÇÕES REAIS
+  // SELECIONAR TIPOS DISPONÍVEIS
+  // ====================================================
+
+  const tiposDisponiveis =
+    consultarBaseLocal
+      ? TIPOS_TRANSACAO_MOCK
+      : tiposTransacaoApi;
+
+  // ====================================================
+  // FILTRAR TRANSAÇÕES RETORNADAS PELA API
   //
   // Filtros suportados:
-  // - Tipo de transação.
-  // - Status administrativo.
+  // - Tipo de transação;
+  // - Status.
   //
-  // Não utiliza filtros temporais ou sanguíneos,
-  // pois esses dados não estão disponíveis.
+  // O contrato atual não fornece datas nem
+  // tipos sanguíneos das transações.
   // ====================================================
 
-  const transacoesApiFiltradas = useMemo(() => {
-    if (USAR_MOCK) {
-      return [];
-    }
+  const transacoesApiFiltradas =
+    useMemo(() => {
+      if (
+        USAR_MOCK ||
 
-    return transacoesApi.filter((transacao) => {
-      const tipoValido =
-        filtros.tipoTransacao === "Todos" ||
+        filtros.periodo !== "Todos" ||
 
-        normalizarTexto(
-          obterTipoTransacaoApi(transacao)
-        ) ===
+        filtros.tipoSanguineo !== "Todos"
+      ) {
+        return [];
+      }
 
-          normalizarTexto(
-            filtros.tipoTransacao
+      return transacoesApi.filter(
+        (transacao) => {
+          const tipoValido =
+            filtros.tipoTransacao === "Todos" ||
+
+            normalizarTexto(
+              obterTipoTransacaoApi(
+                transacao
+              )
+            ) ===
+
+            normalizarTexto(
+              filtros.tipoTransacao
+            );
+
+          const statusValido =
+            filtros.status === "Todos" ||
+
+            obterStatusTransacaoApi(
+              transacao
+            ) === filtros.status;
+
+          return (
+            tipoValido &&
+            statusValido
           );
+        }
+      );
 
-      const statusValido =
-        filtros.status === "Todos" ||
-
-        obterStatusTransacaoApi(transacao) ===
-          filtros.status;
-
-      return tipoValido && statusValido;
-    });
-
-  }, [
-    transacoesApi,
-    filtros.tipoTransacao,
-    filtros.status,
-  ]);
+    }, [
+      transacoesApi,
+      filtros.periodo,
+      filtros.tipoSanguineo,
+      filtros.tipoTransacao,
+      filtros.status,
+    ]);
 
   // ====================================================
-  // INDICADORES DO MODO MOCK
+  // CALCULAR INDICADORES DA BASE LOCAL
   // ====================================================
 
-  const resumoMock = useMemo(
-    () =>
-      calcularResumoTransacoes(
-        transacoesMockFiltradas
-      ),
+  const resumoLocal =
+    useMemo(
+      () =>
+        calcularResumoTransacoes(
+          transacoesLocaisFiltradas
+        ),
 
-    [transacoesMockFiltradas]
-  );
-
-  // ====================================================
-  // INDICADORES DO MODO REAL
-  // ====================================================
-
-  const resumoApi = useMemo(
-    () =>
-      calcularResumoTransacoesApi(
-        transacoesApiFiltradas
-      ),
-
-    [transacoesApiFiltradas]
-  );
+      [
+        transacoesLocaisFiltradas,
+      ]
+    );
 
   // ====================================================
-  // GRÁFICO POR DATA - MODO MOCK
+  // CALCULAR INDICADORES DA API
   // ====================================================
 
-  const dadosGraficoMock = useMemo<
-    DadosGraficoBarras[]
-  >(
-    () =>
-      agruparTransacoesPorData(
-        transacoesMockFiltradas
-      ).map((item) => ({
-        rotulo: formatarData(item.data),
-        quantidade: item.quantidade,
-      })),
+  const resumoApi =
+    useMemo(
+      () =>
+        calcularResumoTransacoesApi(
+          transacoesApiFiltradas
+        ),
 
-    [transacoesMockFiltradas]
-  );
+      [
+        transacoesApiFiltradas,
+      ]
+    );
 
   // ====================================================
-  // GRÁFICO POR TIPO - MODO REAL
+  // GRÁFICO POR DATA
   // ====================================================
 
-  const dadosGraficoApi = useMemo<
-    DadosGraficoBarras[]
-  >(
-    () =>
-      agruparTransacoesPorTipoApi(
-        transacoesApiFiltradas
-      ).map((item) => ({
-        rotulo: item.tipo,
-        quantidade: item.quantidade,
-      })),
+  const dadosGraficoLocal =
+    useMemo<DadosGraficoBarras[]>(
+      () =>
+        agruparTransacoesPorData(
+          transacoesLocaisFiltradas
+        ).map(
+          (item) => ({
+            rotulo:
+              formatarData(
+                item.data
+              ),
 
-    [transacoesApiFiltradas]
-  );
+            quantidade:
+              item.quantidade,
+          })
+        ),
+
+      [
+        transacoesLocaisFiltradas,
+      ]
+    );
+
+  // ====================================================
+  // GRÁFICO POR TIPO DE TRANSAÇÃO
+  // ====================================================
+
+  const dadosGraficoApi =
+    useMemo<DadosGraficoBarras[]>(
+      () =>
+        agruparTransacoesPorTipoApi(
+          transacoesApiFiltradas
+        ).map(
+          (item) => ({
+            rotulo:
+              item.tipo,
+
+            quantidade:
+              item.quantidade,
+          })
+        ),
+
+      [
+        transacoesApiFiltradas,
+      ]
+    );
 
   // ====================================================
   // INDICADORES PRINCIPAIS
   // ====================================================
 
   const indicadores: Indicador[] =
-    USAR_MOCK
+    consultarBaseLocal
 
       ? [
           {
-            titulo: "Total de transações",
-            valor: resumoMock.total,
+            titulo:
+              "Total de transações",
+
+            valor:
+              resumoLocal.total,
           },
+
           {
-            titulo: "Entradas",
-            valor: resumoMock.entradas,
+            titulo:
+              "Entradas",
+
+            valor:
+              resumoLocal.entradas,
           },
+
           {
-            titulo: "Saídas",
-            valor: resumoMock.saidas,
+            titulo:
+              "Saídas",
+
+            valor:
+              resumoLocal.saidas,
           },
         ]
 
       : [
           {
-            titulo: "Total de transações",
-            valor: resumoApi.total,
+            titulo:
+              "Total de transações",
+
+            valor:
+              resumoApi.total,
           },
+
           {
-            titulo: "Transações ativas",
-            valor: resumoApi.ativas,
+            titulo:
+              "Transações ativas",
+
+            valor:
+              resumoApi.ativas,
           },
+
           {
-            titulo: "Transações canceladas",
-            valor: resumoApi.canceladas,
+            titulo:
+              "Transações canceladas",
+
+            valor:
+              resumoApi.canceladas,
           },
+
           {
-            titulo: "Outras transações",
-            valor: resumoApi.outras,
+            titulo:
+              "Outras transações",
+
+            valor:
+              resumoApi.outras,
           },
         ];
 
   // ====================================================
-  // INDICADORES COMPLEMENTARES DO MODO MOCK
+  // INDICADORES COMPLEMENTARES
   // ====================================================
 
-  const indicadoresMockComplementares: Indicador[] = [
+  const indicadoresLocaisComplementares: Indicador[] = [
     {
-      titulo: "Entregues",
-      valor: resumoMock.entregues,
+      titulo:
+        "Entregues",
+
+      valor:
+        resumoLocal.entregues,
     },
+
     {
-      titulo: "Pendentes",
-      valor: resumoMock.pendentes,
+      titulo:
+        "Pendentes",
+
+      valor:
+        resumoLocal.pendentes,
     },
+
     {
-      titulo: "Canceladas",
-      valor: resumoMock.canceladas,
+      titulo:
+        "Canceladas",
+
+      valor:
+        resumoLocal.canceladas,
     },
+  ];
+
+  // ====================================================
+  // INDICADORES INDISPONÍVEIS NA API
+  // ====================================================
+
+  const indicadoresIndisponiveis = [
+    "Total de transações de entrada",
+    "Total de transações de saída",
   ];
 
   // ====================================================
@@ -1186,57 +1561,89 @@ export default function RelatorioTransacoesPage() {
   // ====================================================
 
   const segmentosGrafico: SegmentoGrafico[] =
-    USAR_MOCK
+    consultarBaseLocal
 
       ? [
           {
-            nome: "Entradas",
-            cor: "#98D8E2",
-            quantidade: resumoMock.entradas,
+            nome:
+              "Entradas",
+
+            cor:
+              "#98D8E2",
+
+            quantidade:
+              resumoLocal.entradas,
           },
+
           {
-            nome: "Saídas",
-            cor: "#14528F",
-            quantidade: resumoMock.saidas,
+            nome:
+              "Saídas",
+
+            cor:
+              "#14528F",
+
+            quantidade:
+              resumoLocal.saidas,
           },
         ]
 
       : [
           {
-            nome: "Ativas",
-            cor: "#14528F",
-            quantidade: resumoApi.ativas,
+            nome:
+              "Ativas",
+
+            cor:
+              "#14528F",
+
+            quantidade:
+              resumoApi.ativas,
           },
+
           {
-            nome: "Canceladas",
-            cor: "#E52A37",
-            quantidade: resumoApi.canceladas,
+            nome:
+              "Canceladas",
+
+            cor:
+              "#E52A37",
+
+            quantidade:
+              resumoApi.canceladas,
           },
+
           {
-            nome: "Outras",
-            cor: "#98D8E2",
-            quantidade: resumoApi.outras,
+            nome:
+              "Outras",
+
+            cor:
+              "#98D8E2",
+
+            quantidade:
+              resumoApi.outras,
           },
         ];
 
+  // ====================================================
+  // SELECIONAR DADOS DO GRÁFICO DE BARRAS
+  // ====================================================
+
   const dadosGrafico =
-    USAR_MOCK
-
-      ? dadosGraficoMock
-
+    consultarBaseLocal
+      ? dadosGraficoLocal
       : dadosGraficoApi;
 
+  // ====================================================
+  // QUANTIDADE DE REGISTROS APÓS OS FILTROS
+  //
+  // Utilizada somente para identificar resultados vazios.
+  // ====================================================
+
   const quantidadeRegistros =
-    USAR_MOCK
-
-      ? transacoesMockFiltradas.length
-
+    consultarBaseLocal
+      ? transacoesLocaisFiltradas.length
       : transacoesApiFiltradas.length;
 
   // ====================================================
   // GERAR RELATÓRIO
-  //
-  // Aplica os filtros selecionados pelo usuário.
   // ====================================================
 
   function gerarRelatorio(
@@ -1249,13 +1656,15 @@ export default function RelatorioTransacoesPage() {
     }
 
     setFiltros({
-      periodo: USAR_MOCK
-        ? periodo
-        : "Todos",
+      periodo:
+        consultarBaseLocal
+          ? periodo
+          : "Todos",
 
-      tipoSanguineo: USAR_MOCK
-        ? tipoSanguineo
-        : "Todos",
+      tipoSanguineo:
+        consultarBaseLocal
+          ? tipoSanguineo
+          : "Todos",
 
       tipoTransacao,
 
@@ -1289,22 +1698,40 @@ export default function RelatorioTransacoesPage() {
     );
   }
 
+  // ====================================================
+  // ALTERAR BASE DO RELATÓRIO
+  // ====================================================
+
+  function alterarFonteRelatorio(
+    fonte: FonteRelatorio
+  ) {
+    setFonteRelatorio(
+      fonte
+    );
+
+    limparFiltros();
+  }
+
+  // ====================================================
+  // IDENTIFICAR FILTROS SELECIONADOS OU APLICADOS
+  // ====================================================
+
   const existemFiltros =
     periodo !== "Todos" ||
+
     tipoSanguineo !== "Todos" ||
+
     tipoTransacao !== "Todos" ||
+
     status !== "Todos" ||
+
     filtros.periodo !== "Todos" ||
+
     filtros.tipoSanguineo !== "Todos" ||
+
     filtros.tipoTransacao !== "Todos" ||
+
     filtros.status !== "Todos";
-
-  const tituloPeriodoAplicado =
-    filtros.periodo === "Todos"
-
-      ? "Todo o período"
-
-      : `Últimos ${filtros.periodo} dias`;
 
   // ====================================================
   // ESTILOS DOS FILTROS
@@ -1320,51 +1747,54 @@ export default function RelatorioTransacoesPage() {
 
   // ====================================================
   // PROTEGER A INTERFACE DURANTE A VERIFICAÇÃO
-  // DA SESSÃO E O REDIRECIONAMENTO.
-  //
-  // Todos os hooks são executados antes deste retorno.
+  // DA SESSÃO E O REDIRECIONAMENTO
   // ====================================================
 
   if (
     !USAR_MOCK &&
-    (!noNavegador || !possuiSessao)
+    (
+      !noNavegador ||
+      !possuiSessao
+    )
   ) {
     return null;
   }
 
   // ====================================================
   // INTERFACE DA PÁGINA
-  //
-  // Sem identificação da origem dos dados.
-  // Sem botão de atualização manual.
-  // Sem mensagens técnicas sobre integração.
   // ====================================================
 
   return (
     <div className="flex min-h-screen bg-cinza-azulado">
 
-      {/* SIDEBAR COMPARTILHADA DA BIA */}
+      {/* ==============================================
+          SIDEBAR COMPARTILHADA
+          ============================================== */}
 
       <Sidebar
         itens={MENU_ESTOQUE}
         usuario={usuarioEstoque}
       />
 
-      {/* CONTEÚDO PRINCIPAL */}
+      {/* ==============================================
+          CONTEÚDO PRINCIPAL
+          ============================================== */}
 
       <main className="min-w-0 flex-1 px-10 py-12">
 
-        {/* ========================================
+        {/* ============================================
             TÍTULO
-            ======================================== */}
+            ============================================ */}
 
         <h1 className="mb-7 text-2xl font-bold text-azul-1">
+
           Relatórios
+
         </h1>
 
-        {/* ========================================
+        {/* ============================================
             ABAS DE NAVEGAÇÃO
-            ======================================== */}
+            ============================================ */}
 
         <div className="mb-8 flex gap-6">
 
@@ -1374,246 +1804,381 @@ export default function RelatorioTransacoesPage() {
             href="/admin/estoque/relatorios"
             className="pb-2 text-lg font-semibold text-[#71819B] hover:text-azul-1"
           >
+
             Estoque
+
           </Link>
 
           {/* ABA TRANSAÇÕES ATIVA */}
 
           <span className="border-b-[3px] border-azul-1 pb-2 text-lg font-bold text-azul-1">
+
             Transações
+
           </span>
 
         </div>
 
-        {/* ========================================
+        {/* ============================================
+            SELEÇÃO DA BASE DO RELATÓRIO
+            ============================================ */}
+
+        {USAR_DEMONSTRACAO && (
+
+          <div className="mb-8 flex items-center gap-4">
+
+            <label
+              htmlFor="fonteRelatorio"
+              className="text-sm font-semibold text-azul-1"
+            >
+
+              Base do relatório
+
+            </label>
+
+            <select
+              id="fonteRelatorio"
+              value={fonteRelatorio}
+              onChange={(evento) =>
+                alterarFonteRelatorio(
+                  evento.target.value as FonteRelatorio
+                )
+              }
+              className="rounded-md border border-gray-300 bg-card px-4 py-3 text-sm text-preto"
+            >
+
+              <option value="complementar">
+
+                Dados de exemplo
+
+              </option>
+
+              <option value="api">
+
+                Transações cadastradas
+
+              </option>
+
+            </select>
+
+          </div>
+
+        )}
+
+        {/* ============================================
             FILTROS DO RELATÓRIO
-            ======================================== */}
+
+            Os quatro campos de seleção e os botões
+            são apresentados na mesma linha.
+
+            Mantém o padrão visual do Relatório de Estoque.
+            ============================================ */}
 
         <form
           onSubmit={gerarRelatorio}
-          className="mb-8"
+          className="mb-10 grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_auto] items-end gap-6"
         >
 
-          <div className="grid grid-cols-4 gap-6">
+          {/* ==========================================
+              PERÍODO
+              ========================================== */}
 
-            {/* PERÍODO */}
+          <div className="min-w-0">
 
-            <div>
+            <label
+              htmlFor="periodo"
+              className={classeLabel}
+            >
 
-              <label
-                htmlFor="periodo"
-                className={classeLabel}
-              >
-                Período
-              </label>
+              Período
 
-              <select
-                id="periodo"
-                value={periodo}
-                disabled={!USAR_MOCK}
-                onChange={(evento) =>
-                  setPeriodo(evento.target.value)
-                }
-                className={classeSelect}
-              >
+            </label>
 
-                <option value="Todos">
-                  Todo o período
-                </option>
+            <select
+              id="periodo"
+              value={periodo}
+              disabled={
+                !consultarBaseLocal
+              }
+              onChange={(evento) =>
+                setPeriodo(
+                  evento.target.value
+                )
+              }
+              className={classeSelect}
+            >
 
-                {USAR_MOCK && (
+              <option value="Todos">
 
-                  <>
+                Todo o período
 
-                    <option value="7">
-                      Últimos 7 dias
-                    </option>
+              </option>
 
-                    <option value="30">
-                      Últimos 30 dias
-                    </option>
+              {consultarBaseLocal && (
 
-                    <option value="90">
-                      Últimos 90 dias
-                    </option>
+                <>
 
-                  </>
+                  <option value="7">
 
-                )}
+                    Últimos 7 dias
 
-              </select>
+                  </option>
 
-            </div>
+                  <option value="30">
 
-            {/* TIPO SANGUÍNEO */}
+                    Últimos 30 dias
 
-            <div>
+                  </option>
 
-              <label
-                htmlFor="tipoSanguineo"
-                className={classeLabel}
-              >
-                Tipo sanguíneo
-              </label>
+                  <option value="90">
 
-              <select
-                id="tipoSanguineo"
-                value={tipoSanguineo}
-                disabled={!USAR_MOCK}
-                onChange={(evento) =>
-                  setTipoSanguineo(
-                    evento.target.value
-                  )
-                }
-                className={classeSelect}
-              >
+                    Últimos 90 dias
 
-                <option value="Todos">
-                  Todos
-                </option>
+                  </option>
 
-                {USAR_MOCK &&
-                  TIPOS_SANGUINEOS.map(
-                    (tipo) => (
+                </>
 
-                      <option
-                        key={tipo}
-                        value={tipo}
-                      >
-                        {tipo}
-                      </option>
+              )}
 
-                    )
-                  )}
+            </select>
 
-              </select>
+          </div>
 
-            </div>
+          {/* ==========================================
+              TIPO SANGUÍNEO
+              ========================================== */}
 
-            {/* TIPO DE TRANSAÇÃO */}
+          <div className="min-w-0">
 
-            <div>
+            <label
+              htmlFor="tipoSanguineo"
+              className={classeLabel}
+            >
 
-              <label
-                htmlFor="tipoTransacao"
-                className={classeLabel}
-              >
-                Tipo de transação
-              </label>
+              Tipo sanguíneo
 
-              <select
-                id="tipoTransacao"
-                value={tipoTransacao}
-                disabled={!dadosCarregados}
-                onChange={(evento) =>
-                  setTipoTransacao(
-                    evento.target.value
-                  )
-                }
-                className={classeSelect}
-              >
+            </label>
 
-                <option value="Todos">
-                  Todos
-                </option>
+            <select
+              id="tipoSanguineo"
+              value={tipoSanguineo}
+              disabled={
+                !consultarBaseLocal
+              }
+              onChange={(evento) =>
+                setTipoSanguineo(
+                  evento.target.value
+                )
+              }
+              className={classeSelect}
+            >
 
-                {tipoTransacao !== "Todos" &&
-                  !tiposDisponiveis.includes(
-                    tipoTransacao
-                  ) && (
+              <option value="Todos">
 
-                    <option value={tipoTransacao}>
-                      {tipoTransacao}
-                    </option>
+                Todos
 
-                  )}
+              </option>
 
-                {tiposDisponiveis.map(
+              {consultarBaseLocal &&
+
+                TIPOS_SANGUINEOS.map(
                   (tipo) => (
 
                     <option
                       key={tipo}
                       value={tipo}
                     >
+
                       {tipo}
+
                     </option>
 
                   )
                 )}
 
-              </select>
-
-            </div>
-
-            {/* STATUS */}
-
-            <div>
-
-              <label
-                htmlFor="status"
-                className={classeLabel}
-              >
-                Status
-              </label>
-
-              <select
-                id="status"
-                value={status}
-                onChange={(evento) =>
-                  setStatus(
-                    evento.target.value
-                  )
-                }
-                className={classeSelect}
-              >
-
-                <option value="Todos">
-                  Todos
-                </option>
-
-                {USAR_MOCK ? (
-
-                  <>
-
-                    <option value="Entregue">
-                      Entregue
-                    </option>
-
-                    <option value="Pendente">
-                      Pendente
-                    </option>
-
-                  </>
-
-                ) : (
-
-                  <>
-
-                    <option value="Ativa">
-                      Ativa
-                    </option>
-
-                    <option value="Inativa">
-                      Inativa
-                    </option>
-
-                  </>
-
-                )}
-
-                <option value="Cancelada">
-                  Cancelada
-                </option>
-
-              </select>
-
-            </div>
+            </select>
 
           </div>
 
-          {/* BOTÕES COMPARTILHADOS DA BIA */}
+          {/* ==========================================
+              TIPO DE TRANSAÇÃO
+              ========================================== */}
 
-          <div className="mt-6 flex justify-end gap-4">
+          <div className="min-w-0">
+
+            <label
+              htmlFor="tipoTransacao"
+              className={classeLabel}
+            >
+
+              Tipo de transação
+
+            </label>
+
+            <select
+              id="tipoTransacao"
+              value={tipoTransacao}
+              disabled={
+                !dadosCarregados
+              }
+              onChange={(evento) =>
+                setTipoTransacao(
+                  evento.target.value
+                )
+              }
+              className={classeSelect}
+            >
+
+              <option value="Todos">
+
+                Todos
+
+              </option>
+
+              {tipoTransacao !== "Todos" &&
+
+                !tiposDisponiveis.includes(
+                  tipoTransacao
+                ) && (
+
+                  <option value={tipoTransacao}>
+
+                    {tipoTransacao}
+
+                  </option>
+
+                )}
+
+              {tiposDisponiveis.map(
+                (tipo) => (
+
+                  <option
+                    key={tipo}
+                    value={tipo}
+                  >
+
+                    {tipo}
+
+                  </option>
+
+                )
+              )}
+
+            </select>
+
+          </div>
+
+          {/* ==========================================
+              STATUS
+              ========================================== */}
+
+          <div className="min-w-0">
+
+            <label
+              htmlFor="status"
+              className={classeLabel}
+            >
+
+              Status
+
+            </label>
+
+            <select
+              id="status"
+              value={status}
+              onChange={(evento) =>
+                setStatus(
+                  evento.target.value
+                )
+              }
+              className={classeSelect}
+            >
+
+              <option value="Todos">
+
+                Todos
+
+              </option>
+
+              {consultarBaseLocal ? (
+
+                <>
+
+                  <option value="Entregue">
+
+                    Entregue
+
+                  </option>
+
+                  <option value="Pendente">
+
+                    Pendente
+
+                  </option>
+
+                </>
+
+              ) : (
+
+                <>
+
+                  <option value="Ativa">
+
+                    Ativa
+
+                  </option>
+
+                  <option value="Inativa">
+
+                    Inativa
+
+                  </option>
+
+                  <option value="Não informado">
+
+                    Não informado
+
+                  </option>
+
+                </>
+
+              )}
+
+              <option value="Cancelada">
+
+                Cancelada
+
+              </option>
+
+            </select>
+
+          </div>
+
+          {/* ==========================================
+              BOTÕES DO RELATÓRIO
+
+              Alinhados horizontalmente aos filtros.
+              ========================================== */}
+
+          <div className="flex items-center gap-3">
+
+            {/* GERAR RELATÓRIO */}
+
+            <Button
+              type="submit"
+              variante="secundario"
+              tamanho="sm"
+              className="h-[46px] shrink-0 whitespace-nowrap px-5 text-sm"
+              disabled={
+                !dadosCarregados
+              }
+            >
+
+              Gerar relatório
+
+            </Button>
+
+            {/* LIMPAR FILTROS */}
 
             {existemFiltros && (
 
@@ -1622,92 +2187,22 @@ export default function RelatorioTransacoesPage() {
                 variante="voltar"
                 tamanho="sm"
                 onClick={limparFiltros}
-                className="h-[46px] px-5 text-sm"
+                className="h-[46px] shrink-0 whitespace-nowrap px-5 text-sm"
               >
+
                 Limpar filtros
+
               </Button>
 
             )}
-
-            <Button
-              type="submit"
-              variante="secundario"
-              tamanho="sm"
-              className="h-[46px] px-5 text-sm"
-              disabled={!dadosCarregados}
-            >
-              Gerar relatório
-            </Button>
 
           </div>
 
         </form>
 
-        {/* ========================================
-            RESUMO DOS FILTROS APLICADOS
-            ======================================== */}
-
-        <div className="mb-10 rounded-md bg-card px-5 py-4 text-sm text-gray-600">
-
-          <p className="mb-1">
-
-            Período aplicado:{" "}
-
-            <span className="font-semibold text-azul-1">
-
-              {USAR_MOCK
-                ? tituloPeriodoAplicado
-                : "—"}
-
-            </span>
-
-            {" | Tipo sanguíneo: "}
-
-            <span className="font-semibold text-azul-1">
-
-              {USAR_MOCK
-                ? filtros.tipoSanguineo
-                : "—"}
-
-            </span>
-
-          </p>
-
-          <p>
-
-            Tipo de transação:{" "}
-
-            <span className="font-semibold text-azul-1">
-              {filtros.tipoTransacao}
-            </span>
-
-            {" | Status: "}
-
-            <span className="font-semibold text-azul-1">
-              {filtros.status}
-            </span>
-
-          </p>
-
-          {dadosCarregados && (
-
-            <p className="mt-2 font-medium text-azul-1">
-
-              {quantidadeRegistros}
-
-              {" transação(ões) após a aplicação dos filtros."}
-
-            </p>
-
-          )}
-
-        </div>
-
-        {/* ========================================
+        {/* ============================================
             ERRO NA CONSULTA
-
-            Apresenta somente mensagens funcionais.
-            ======================================== */}
+            ============================================ */}
 
         {erroApi && (
 
@@ -1715,79 +2210,58 @@ export default function RelatorioTransacoesPage() {
             role="alert"
             className="mb-8 text-sm text-red-800"
           >
+
             {erroApi}
+
           </p>
 
         )}
 
-        {/* ========================================
+        {/* ============================================
             INDICADORES PRINCIPAIS
-            ======================================== */}
+            ============================================ */}
 
         <section
           className={`mb-10 grid gap-5 ${
-            USAR_MOCK
-
+            consultarBaseLocal
               ? "grid-cols-3"
-
               : "grid-cols-4"
           }`}
         >
 
-          {indicadores.map((indicador) => (
+          {indicadores.map(
+            (indicador) => (
 
-            <div
-              key={indicador.titulo}
-              className="flex min-h-[100px] flex-col justify-between bg-card p-5"
-            >
+              <CardIndicador
+                key={indicador.titulo}
+                titulo={indicador.titulo}
+                valor={indicador.valor}
+                carregado={dadosCarregados}
+              />
 
-              <h2 className="text-sm font-medium text-gray-800">
-                {indicador.titulo}
-              </h2>
-
-              <p className="text-4xl font-bold text-azul-2">
-
-                {dadosCarregados
-                  ? indicador.valor
-                  : "—"}
-
-              </p>
-
-            </div>
-
-          ))}
+            )
+          )}
 
         </section>
 
-        {/* ========================================
-            INDICADORES COMPLEMENTARES - MODO MOCK
-            ======================================== */}
+        {/* ============================================
+            INDICADORES COMPLEMENTARES
+            ============================================ */}
 
-        {USAR_MOCK && (
+        {consultarBaseLocal && (
 
           <section className="mb-10 grid grid-cols-3 gap-5">
 
-            {indicadoresMockComplementares.map(
+            {indicadoresLocaisComplementares.map(
               (indicador) => (
 
-                <div
+                <CardIndicador
                   key={indicador.titulo}
-                  className="flex min-h-[100px] flex-col justify-between bg-card p-5"
-                >
-
-                  <h2 className="text-sm font-medium text-gray-800">
-                    {indicador.titulo}
-                  </h2>
-
-                  <p className="text-3xl font-bold text-azul-1">
-
-                    {dadosCarregados
-                      ? indicador.valor
-                      : "—"}
-
-                  </p>
-
-                </div>
+                  titulo={indicador.titulo}
+                  valor={indicador.valor}
+                  carregado={dadosCarregados}
+                  complementar
+                />
 
               )
             )}
@@ -1796,59 +2270,49 @@ export default function RelatorioTransacoesPage() {
 
         )}
 
-        {/* ========================================
-            INDICADORES COMPLEMENTARES - MODO REAL
+        {/* ============================================
+            INDICADORES COMPLEMENTARES INDISPONÍVEIS
+            ============================================ */}
 
-            Informações indisponíveis são representadas
-            pelo símbolo "—", sem explicações técnicas.
-            ======================================== */}
-
-        {!USAR_MOCK && (
+        {!consultarBaseLocal && (
 
           <section className="mb-10 grid grid-cols-2 gap-5">
 
-            {[
-              "Total de transações de entrada",
-              "Total de transações de saída",
-            ].map((titulo) => (
+            {indicadoresIndisponiveis.map(
+              (titulo) => (
 
-              <div
-                key={titulo}
-                className="flex min-h-[100px] flex-col justify-between bg-card p-5"
-              >
+                <CardIndicador
+                  key={titulo}
+                  titulo={titulo}
+                  valor="—"
+                  carregado={true}
+                  complementar
+                  indisponivel
+                />
 
-                <h2 className="text-sm font-medium text-gray-800">
-                  {titulo}
-                </h2>
-
-                <p className="text-3xl font-bold text-gray-400">
-                  —
-                </p>
-
-              </div>
-
-            ))}
+              )
+            )}
 
           </section>
 
         )}
 
-        {/* ========================================
+        {/* ============================================
             GRÁFICOS DO RELATÓRIO
-            ======================================== */}
+            ============================================ */}
 
         <section className="grid grid-cols-[1fr_2fr] gap-4">
 
-          {/* GRÁFICO DE ROSCA */}
+          {/* ==========================================
+              GRÁFICO DE ROSCA
+              ========================================== */}
 
           <div className="rounded-lg bg-card px-5 py-7 shadow-sm">
 
             <h2 className="mb-6 text-center text-sm font-semibold text-preto">
 
-              {USAR_MOCK
-
+              {consultarBaseLocal
                 ? "Tipos de movimentação"
-
                 : "Status das transações"}
 
             </h2>
@@ -1858,13 +2322,17 @@ export default function RelatorioTransacoesPage() {
               <>
 
                 <GraficoRosca
-                  segmentos={segmentosGrafico}
+                  segmentos={
+                    segmentosGrafico
+                  }
                 />
 
                 {quantidadeRegistros === 0 && (
 
                   <p className="mt-5 text-center text-xs text-gray-500">
+
                     Nenhuma transação encontrada.
+
                   </p>
 
                 )}
@@ -1879,9 +2347,7 @@ export default function RelatorioTransacoesPage() {
               >
 
                 {erroApi
-
                   ? "Dados indisponíveis."
-
                   : "Carregando..."}
 
               </div>
@@ -1890,21 +2356,21 @@ export default function RelatorioTransacoesPage() {
 
           </div>
 
-          {/* GRÁFICO DE BARRAS */}
+          {/* ==========================================
+              GRÁFICO DE BARRAS
+              ========================================== */}
 
           <div className="min-w-0 bg-card px-7 py-7">
 
             <h2 className="mb-6 text-sm font-semibold text-preto">
 
-              {USAR_MOCK
-
+              {consultarBaseLocal
                 ? "Transações por período"
-
                 : "Transações por tipo"}
 
             </h2>
 
-            <div className="mt-10">
+            <div className="mt-4">
 
               {dadosCarregados ? (
 
@@ -1920,9 +2386,7 @@ export default function RelatorioTransacoesPage() {
                 >
 
                   {erroApi
-
                     ? "Dados indisponíveis."
-
                     : "Carregando..."}
 
                 </div>
@@ -1935,138 +2399,161 @@ export default function RelatorioTransacoesPage() {
 
         </section>
 
-        {/* ========================================
-            DISTRIBUIÇÃO POR TIPO - MODO REAL
-            ======================================== */}
+        {/* ============================================
+            DISTRIBUIÇÃO DAS TRANSAÇÕES POR TIPO
+            ============================================ */}
 
-        {!USAR_MOCK && dadosCarregados && (
+        {!consultarBaseLocal &&
+          dadosApiCarregados && (
 
-          <section className="mt-10">
+            <section className="mt-10">
 
-            <h2 className="mb-5 text-lg font-semibold text-azul-1">
-              Distribuição das transações por tipo
-            </h2>
+              <h2 className="mb-5 text-lg font-semibold text-azul-1">
 
-            <div className="overflow-x-auto bg-card">
+                Distribuição das transações por tipo
 
-              <table className="w-full border-collapse text-center text-sm">
+              </h2>
 
-                {/* CABEÇALHO */}
+              <div className="overflow-x-auto bg-card">
 
-                <thead className="bg-[#D1E1F1] text-azul-1">
+                <table className="w-full border-collapse text-center text-sm">
 
-                  <tr>
+                  {/* CABEÇALHO DA TABELA */}
 
-                    <th className="px-4 py-3 text-left">
-                      Tipo de transação
-                    </th>
-
-                    <th className="px-4 py-3">
-                      Quantidade
-                    </th>
-
-                    <th className="px-4 py-3">
-                      Participação
-                    </th>
-
-                  </tr>
-
-                </thead>
-
-                {/* REGISTROS */}
-
-                <tbody>
-
-                  {dadosGraficoApi.map((item) => (
-
-                    <tr
-                      key={item.rotulo}
-                      className="h-[60px] border-b border-gray-100 text-preto hover:bg-gray-50"
-                    >
-
-                      <td className="px-4 text-left font-medium">
-                        {item.rotulo}
-                      </td>
-
-                      <td className="px-4 font-semibold">
-                        {item.quantidade}
-                      </td>
-
-                      <td className="px-4 font-medium">
-
-                        {resumoApi.total > 0
-
-                          ? `${(
-                              (item.quantidade /
-                                resumoApi.total) *
-                              100
-                            ).toFixed(1)}%`
-
-                          : "—"}
-
-                      </td>
-
-                    </tr>
-
-                  ))}
-
-                  {/* NENHUMA TRANSAÇÃO ENCONTRADA */}
-
-                  {dadosGraficoApi.length === 0 && (
+                  <thead className="bg-[#D1E1F1] text-azul-1">
 
                     <tr>
 
-                      <td
-                        colSpan={3}
-                        className="px-4 py-10 text-gray-600"
-                      >
-                        Nenhuma transação encontrada.
-                      </td>
+                      <th className="px-4 py-3 text-left">
+
+                        Tipo de transação
+
+                      </th>
+
+                      <th className="px-4 py-3">
+
+                        Quantidade
+
+                      </th>
+
+                      <th className="px-4 py-3">
+
+                        Participação
+
+                      </th>
 
                     </tr>
 
-                  )}
+                  </thead>
 
-                </tbody>
+                  {/* REGISTROS */}
 
-              </table>
+                  <tbody>
 
-            </div>
+                    {dadosGraficoApi.map(
+                      (item) => (
 
-          </section>
+                        <tr
+                          key={item.rotulo}
+                          className="h-[60px] border-b border-gray-100 text-preto hover:bg-gray-50"
+                        >
 
-        )}
+                          {/* TIPO */}
 
-        {/* ========================================
+                          <td className="px-4 text-left font-medium">
+
+                            {item.rotulo}
+
+                          </td>
+
+                          {/* QUANTIDADE */}
+
+                          <td className="px-4 font-semibold">
+
+                            {item.quantidade}
+
+                          </td>
+
+                          {/* PARTICIPAÇÃO */}
+
+                          <td className="px-4 font-medium">
+
+                            {resumoApi.total > 0
+                              ? `${(
+                                  (
+                                    item.quantidade /
+                                    resumoApi.total
+                                  ) * 100
+                                ).toFixed(1)}%`
+                              : "—"}
+
+                          </td>
+
+                        </tr>
+
+                      )
+                    )}
+
+                    {/* NENHUMA TRANSAÇÃO ENCONTRADA */}
+
+                    {dadosGraficoApi.length === 0 && (
+
+                      <tr>
+
+                        <td
+                          colSpan={3}
+                          className="px-4 py-10 text-gray-600"
+                        >
+
+                          Nenhuma transação encontrada.
+
+                        </td>
+
+                      </tr>
+
+                    )}
+
+                  </tbody>
+
+                </table>
+
+              </div>
+
+            </section>
+
+          )}
+
+        {/* ============================================
             ORIENTAÇÕES FUNCIONAIS
-
-            Mantém somente informações necessárias
-            à interpretação dos indicadores.
-            ======================================== */}
+            ============================================ */}
 
         <div className="mt-4 space-y-1 text-xs text-gray-600">
 
           <p>
+
             Os indicadores representam quantidades de
             transações, não quantidades de bolsas
             movimentadas.
+
           </p>
 
-          {!USAR_MOCK && (
+          {!consultarBaseLocal && (
 
             <p>
+
               Uma transação ativa não representa,
               necessariamente, uma entrega hospitalar
               concluída.
+
             </p>
 
           )}
 
         </div>
 
-        {/* ========================================
-            BOTÃO VOLTAR PADRONIZADO DA BIA
-            ======================================== */}
+        {/* ============================================
+            BOTÃO VOLTAR
+            ============================================ */}
 
         <div className="mt-10 flex justify-end">
 
@@ -2076,7 +2563,9 @@ export default function RelatorioTransacoesPage() {
             tamanho="md"
             className="min-w-32"
           >
+
             Voltar
+
           </ButtonLink>
 
         </div>
