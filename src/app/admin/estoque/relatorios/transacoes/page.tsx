@@ -1,4 +1,3 @@
-
 "use client";
 
 import Link from "next/link";
@@ -14,7 +13,7 @@ import {
 } from "react";
 
 // ======================================================
-// MS2 - ESTOQUE
+// HEMOVIDA - MS2 ESTOQUE
 // COMPONENTES COMPARTILHADOS
 // ======================================================
 
@@ -33,7 +32,7 @@ import {
 } from "@/components/ui/Button";
 
 // ======================================================
-// CONFIGURAÇÃO COMPARTILHADA DA API
+// CONFIGURAÇÃO DA API
 // ======================================================
 
 import {
@@ -42,7 +41,7 @@ import {
 } from "@/services/api";
 
 // ======================================================
-// SERVIÇOS DE COMUNICAÇÃO COM A API
+// SERVIÇOS DE TRANSAÇÕES
 // ======================================================
 
 import {
@@ -140,10 +139,6 @@ type Indicador = {
   valor: number | string;
 };
 
-type FonteRelatorio =
-  | "complementar"
-  | "api";
-
 // ======================================================
 // CONFIGURAÇÃO DOS FILTROS
 // ======================================================
@@ -166,9 +161,6 @@ const TIPOS_TRANSACAO_MOCK = [
 
 // ======================================================
 // IDENTIFICAÇÃO DO NAVEGADOR
-//
-// Evita acessar o sessionStorage durante
-// a geração estática das páginas.
 // ======================================================
 
 function inscreverNavegador() {
@@ -188,13 +180,13 @@ function obterSnapshotServidor() {
 }
 
 // ======================================================
-// MONITORAR ALTERAÇÕES NAS TRANSAÇÕES LOCAIS
+// MONITORAR ALTERAÇÕES NAS TRANSAÇÕES
 // ======================================================
 
 function inscreverTransacoes(
   atualizar: () => void
 ) {
-  if (!USAR_MOCK) {
+  if (!POSSUI_BASE_COMPLEMENTAR) {
     return () => {};
   }
 
@@ -212,7 +204,7 @@ function inscreverTransacoes(
 }
 
 // ======================================================
-// FORMATAR DATA PARA APRESENTAÇÃO
+// FORMATAR DATA
 // ======================================================
 
 function formatarData(
@@ -249,11 +241,6 @@ function normalizarTexto(
 
 // ======================================================
 // VERIFICAR PERÍODO DAS TRANSAÇÕES
-//
-// Últimos 7, 30 ou 90 dias.
-//
-// Considera a data da transação e inclui
-// o dia atual.
 // ======================================================
 
 function atendePeriodo(
@@ -285,7 +272,7 @@ function atendePeriodo(
   const diferencaDias =
     Math.floor(
       (referencia - data) /
-      MILISSEGUNDOS_POR_DIA
+        MILISSEGUNDOS_POR_DIA
     );
 
   return (
@@ -295,7 +282,7 @@ function atendePeriodo(
 }
 
 // ======================================================
-// IDENTIFICAR TIPO DE TRANSAÇÃO RECEBIDO DA API
+// IDENTIFICAR TIPO DA TRANSAÇÃO DA API
 // ======================================================
 
 function obterTipoTransacaoApi(
@@ -308,10 +295,7 @@ function obterTipoTransacaoApi(
 }
 
 // ======================================================
-// IDENTIFICAR STATUS DA TRANSAÇÃO
-//
-// Ativa não significa necessariamente uma
-// transação concluída ou entregue.
+// IDENTIFICAR STATUS DA TRANSAÇÃO DA API
 // ======================================================
 
 function obterStatusTransacaoApi(
@@ -343,7 +327,6 @@ function obterStatusTransacaoApi(
 }
 
 // ======================================================
-// MS2 - ESTOQUE
 // GRÁFICO DE ROSCA
 // ======================================================
 
@@ -499,9 +482,7 @@ function GraficoRosca({
               />
 
               <span className="flex-1">
-
                 {segmento.nome}
-
               </span>
 
               <span
@@ -536,10 +517,7 @@ function GraficoRosca({
 }
 
 // ======================================================
-// MS2 - ESTOQUE
 // GRÁFICO DE BARRAS
-//
-// Preserva o layout e as cores originais.
 // ======================================================
 
 function GraficoBarras({
@@ -562,7 +540,6 @@ function GraficoBarras({
   const intervalo =
     Math.max(
       1,
-
       Math.ceil(
         maiorQuantidade / 4
       )
@@ -585,10 +562,8 @@ function GraficoBarras({
         largura +
         Math.max(
           90,
-
           item.rotulo.length * 7
         ),
-
       0
     );
 
@@ -628,9 +603,7 @@ function GraficoBarras({
               (valor) => (
 
                 <span key={valor}>
-
                   {valor}
-
                 </span>
 
               )
@@ -795,21 +768,6 @@ function CardIndicador({
 // ======================================================
 // MS2 - ESTOQUE
 // RELATÓRIO DE TRANSAÇÕES
-//
-// Preserva:
-// - Autenticação JWT;
-// - Consulta automática da API;
-// - Filtros por período;
-// - Filtros por tipo sanguíneo;
-// - Filtros por tipo de transação;
-// - Filtros por status;
-// - Indicadores;
-// - Gráfico de rosca;
-// - Gráfico de barras;
-// - Distribuição por tipo;
-// - Navegação entre relatórios.
-//
-// Os conjuntos de dados permanecem separados.
 // ======================================================
 
 export default function RelatorioTransacoesPage() {
@@ -822,7 +780,7 @@ export default function RelatorioTransacoesPage() {
     useRouter();
 
   // ====================================================
-  // RECUPERAR USUÁRIO AUTENTICADO
+  // USUÁRIO AUTENTICADO
   // ====================================================
 
   const noNavegador =
@@ -855,7 +813,7 @@ export default function RelatorioTransacoesPage() {
   };
 
   // ====================================================
-  // REDIRECIONAR AUTOMATICAMENTE PARA LOGIN
+  // PROTEGER ACESSO
   // ====================================================
 
   useEffect(() => {
@@ -877,8 +835,6 @@ export default function RelatorioTransacoesPage() {
 
   // ====================================================
   // DATA DE REFERÊNCIA
-  //
-  // Obtida diretamente no navegador.
   // ====================================================
 
   const dataReferencia =
@@ -900,12 +856,7 @@ export default function RelatorioTransacoesPage() {
   });
 
   // ====================================================
-  // CONSULTAR AUTOMATICAMENTE AS TRANSAÇÕES
-  //
-  // GET /transacoes
-  //
-  // Utiliza a autenticação JWT configurada
-  // no serviço compartilhado api.ts.
+  // CONSULTAR AUTOMATICAMENTE AS TRANSAÇÕES DA API
   // ====================================================
 
   useEffect(() => {
@@ -921,9 +872,6 @@ export default function RelatorioTransacoesPage() {
 
     async function carregarTransacoesApi() {
       try {
-
-        // EXECUTAR GET REAL
-
         const registros =
           await consultarTransacoesApi();
 
@@ -933,7 +881,6 @@ export default function RelatorioTransacoesPage() {
 
         setEstadoApi({
           status: "sucesso",
-
           registros,
         });
 
@@ -943,7 +890,7 @@ export default function RelatorioTransacoesPage() {
           return;
         }
 
-        // SESSÃO EXPIRADA OU INVÁLIDA
+        // SESSÃO EXPIRADA
 
         if (
           erro instanceof ErroDeApi &&
@@ -978,7 +925,7 @@ export default function RelatorioTransacoesPage() {
           status: "erro",
 
           mensagem:
-            "Não foi possível carregar o relatório. Atualize a página para tentar novamente.",
+            "Não foi possível carregar as transações cadastradas. Atualize a página para tentar novamente.",
         });
       }
     }
@@ -996,26 +943,39 @@ export default function RelatorioTransacoesPage() {
   ]);
 
   // ====================================================
-  // OBTER TRANSAÇÕES DO MOCK LOCAL
+  // OBTER TRANSAÇÕES DA BASE LOCAL OU COMPLEMENTAR
   // ====================================================
 
   const obterSnapshotTransacoes =
     useCallback(() => {
-      if (
-        !USAR_MOCK ||
-        !dataReferencia
-      ) {
+      if (!dataReferencia) {
         return "";
       }
 
-      return JSON.stringify(
-        obterTransacoes(
-          dataReferencia
-        )
-      );
+      if (USAR_MOCK) {
+        return JSON.stringify(
+          obterTransacoes(
+            dataReferencia
+          )
+        );
+      }
+
+      if (
+        USAR_DEMONSTRACAO &&
+        possuiSessao
+      ) {
+        return JSON.stringify(
+          obterTransacoesDemonstracao(
+            dataReferencia
+          )
+        );
+      }
+
+      return "";
 
     }, [
       dataReferencia,
+      possuiSessao,
     ]);
 
   // ====================================================
@@ -1033,13 +993,10 @@ export default function RelatorioTransacoesPage() {
   // CONVERTER SNAPSHOT
   // ====================================================
 
-  const transacoesMock =
+  const transacoesLocais =
     useMemo<Transacao[]>(
       () => {
-        if (
-          !USAR_MOCK ||
-          !snapshotTransacoes
-        ) {
+        if (!snapshotTransacoes) {
           return [];
         }
 
@@ -1052,41 +1009,6 @@ export default function RelatorioTransacoesPage() {
         snapshotTransacoes,
       ]
     );
-
-  // ====================================================
-  // OBTER BASE COMPLEMENTAR CENTRALIZADA
-  // ====================================================
-
-  const transacoesDemonstracao =
-    useMemo<Transacao[]>(
-      () => {
-        if (
-          !USAR_DEMONSTRACAO ||
-          !dataReferencia ||
-          !possuiSessao
-        ) {
-          return [];
-        }
-
-        return obterTransacoesDemonstracao(
-          dataReferencia
-        );
-      },
-
-      [
-        dataReferencia,
-        possuiSessao,
-      ]
-    );
-
-  // ====================================================
-  // SELECIONAR BASE LOCAL
-  // ====================================================
-
-  const transacoesLocais =
-    USAR_MOCK
-      ? transacoesMock
-      : transacoesDemonstracao;
 
   // ====================================================
   // OBTER REGISTROS RETORNADOS PELA API
@@ -1119,7 +1041,9 @@ export default function RelatorioTransacoesPage() {
   const erroApi =
     !USAR_MOCK &&
     estadoApi.status === "erro"
+
       ? estadoApi.mensagem
+
       : null;
 
   const dadosApiCarregados =
@@ -1128,32 +1052,21 @@ export default function RelatorioTransacoesPage() {
     estadoApi.status === "sucesso";
 
   const dadosLocaisCarregados =
-    USAR_MOCK
-      ? Boolean(
-          dataReferencia &&
-          snapshotTransacoes
-        )
-      : Boolean(
-          USAR_DEMONSTRACAO &&
-          dataReferencia &&
-          possuiSessao
-        );
+    POSSUI_BASE_COMPLEMENTAR &&
+    Boolean(
+      dataReferencia &&
+      snapshotTransacoes &&
+      (
+        USAR_MOCK ||
+        possuiSessao
+      )
+    );
 
   // ====================================================
-  // SELECIONAR A BASE DO RELATÓRIO
+  // SELEÇÃO AUTOMÁTICA DA FONTE DO RELATÓRIO
   // ====================================================
-
-  const [
-    fonteRelatorio,
-    setFonteRelatorio,
-  ] = useState<FonteRelatorio>(
-    POSSUI_BASE_COMPLEMENTAR
-      ? "complementar"
-      : "api"
-  );
 
   const consultarBaseLocal =
-    fonteRelatorio === "complementar" &&
     POSSUI_BASE_COMPLEMENTAR;
 
   const dadosCarregados =
@@ -1275,7 +1188,7 @@ export default function RelatorioTransacoesPage() {
     ]);
 
   // ====================================================
-  // IDENTIFICAR OS TIPOS DE TRANSAÇÃO DISPONÍVEIS
+  // IDENTIFICAR TIPOS DE TRANSAÇÃO DA API
   // ====================================================
 
   const tiposTransacaoApi =
@@ -1309,14 +1222,7 @@ export default function RelatorioTransacoesPage() {
       : tiposTransacaoApi;
 
   // ====================================================
-  // FILTRAR TRANSAÇÕES RETORNADAS PELA API
-  //
-  // Filtros suportados:
-  // - Tipo de transação;
-  // - Status.
-  //
-  // O contrato atual não fornece datas nem
-  // tipos sanguíneos das transações.
+  // FILTRAR TRANSAÇÕES DA API
   // ====================================================
 
   const transacoesApiFiltradas =
@@ -1633,8 +1539,6 @@ export default function RelatorioTransacoesPage() {
 
   // ====================================================
   // QUANTIDADE DE REGISTROS APÓS OS FILTROS
-  //
-  // Utilizada somente para identificar resultados vazios.
   // ====================================================
 
   const quantidadeRegistros =
@@ -1699,21 +1603,7 @@ export default function RelatorioTransacoesPage() {
   }
 
   // ====================================================
-  // ALTERAR BASE DO RELATÓRIO
-  // ====================================================
-
-  function alterarFonteRelatorio(
-    fonte: FonteRelatorio
-  ) {
-    setFonteRelatorio(
-      fonte
-    );
-
-    limparFiltros();
-  }
-
-  // ====================================================
-  // IDENTIFICAR FILTROS SELECIONADOS OU APLICADOS
+  // IDENTIFICAR FILTROS ATIVOS
   // ====================================================
 
   const existemFiltros =
@@ -1746,8 +1636,7 @@ export default function RelatorioTransacoesPage() {
     "disabled:cursor-not-allowed disabled:opacity-50";
 
   // ====================================================
-  // PROTEGER A INTERFACE DURANTE A VERIFICAÇÃO
-  // DA SESSÃO E O REDIRECIONAMENTO
+  // PROTEGER INTERFACE
   // ====================================================
 
   if (
@@ -1761,30 +1650,24 @@ export default function RelatorioTransacoesPage() {
   }
 
   // ====================================================
-  // INTERFACE DA PÁGINA
+  // INTERFACE
   // ====================================================
 
   return (
     <div className="flex min-h-screen bg-cinza-azulado">
 
-      {/* ==============================================
-          SIDEBAR COMPARTILHADA
-          ============================================== */}
+      {/* SIDEBAR COMPARTILHADA */}
 
       <Sidebar
         itens={MENU_ESTOQUE}
         usuario={usuarioEstoque}
       />
 
-      {/* ==============================================
-          CONTEÚDO PRINCIPAL
-          ============================================== */}
+      {/* CONTEÚDO PRINCIPAL */}
 
       <main className="min-w-0 flex-1 px-10 py-12">
 
-        {/* ============================================
-            TÍTULO
-            ============================================ */}
+        {/* TÍTULO */}
 
         <h1 className="mb-7 text-2xl font-bold text-azul-1">
 
@@ -1792,9 +1675,7 @@ export default function RelatorioTransacoesPage() {
 
         </h1>
 
-        {/* ============================================
-            ABAS DE NAVEGAÇÃO
-            ============================================ */}
+        {/* ABAS DE NAVEGAÇÃO */}
 
         <div className="mb-8 flex gap-6">
 
@@ -1819,69 +1700,14 @@ export default function RelatorioTransacoesPage() {
 
         </div>
 
-        {/* ============================================
-            SELEÇÃO DA BASE DO RELATÓRIO
-            ============================================ */}
-
-        {USAR_DEMONSTRACAO && (
-
-          <div className="mb-8 flex items-center gap-4">
-
-            <label
-              htmlFor="fonteRelatorio"
-              className="text-sm font-semibold text-azul-1"
-            >
-
-              Base do relatório
-
-            </label>
-
-            <select
-              id="fonteRelatorio"
-              value={fonteRelatorio}
-              onChange={(evento) =>
-                alterarFonteRelatorio(
-                  evento.target.value as FonteRelatorio
-                )
-              }
-              className="rounded-md border border-gray-300 bg-card px-4 py-3 text-sm text-preto"
-            >
-
-              <option value="complementar">
-
-                Dados de exemplo
-
-              </option>
-
-              <option value="api">
-
-                Transações cadastradas
-
-              </option>
-
-            </select>
-
-          </div>
-
-        )}
-
-        {/* ============================================
-            FILTROS DO RELATÓRIO
-
-            Os quatro campos de seleção e os botões
-            são apresentados na mesma linha.
-
-            Mantém o padrão visual do Relatório de Estoque.
-            ============================================ */}
+        {/* FILTROS DO RELATÓRIO */}
 
         <form
           onSubmit={gerarRelatorio}
           className="mb-10 grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_auto] items-end gap-6"
         >
 
-          {/* ==========================================
-              PERÍODO
-              ========================================== */}
+          {/* PERÍODO */}
 
           <div className="min-w-0">
 
@@ -1944,9 +1770,7 @@ export default function RelatorioTransacoesPage() {
 
           </div>
 
-          {/* ==========================================
-              TIPO SANGUÍNEO
-              ========================================== */}
+          {/* TIPO SANGUÍNEO */}
 
           <div className="min-w-0">
 
@@ -2000,9 +1824,7 @@ export default function RelatorioTransacoesPage() {
 
           </div>
 
-          {/* ==========================================
-              TIPO DE TRANSAÇÃO
-              ========================================== */}
+          {/* TIPO DE TRANSAÇÃO */}
 
           <div className="min-w-0">
 
@@ -2068,9 +1890,7 @@ export default function RelatorioTransacoesPage() {
 
           </div>
 
-          {/* ==========================================
-              STATUS
-              ========================================== */}
+          {/* STATUS */}
 
           <div className="min-w-0">
 
@@ -2154,11 +1974,7 @@ export default function RelatorioTransacoesPage() {
 
           </div>
 
-          {/* ==========================================
-              BOTÕES DO RELATÓRIO
-
-              Alinhados horizontalmente aos filtros.
-              ========================================== */}
+          {/* BOTÕES DO RELATÓRIO */}
 
           <div className="flex items-center gap-3">
 
@@ -2200,9 +2016,7 @@ export default function RelatorioTransacoesPage() {
 
         </form>
 
-        {/* ============================================
-            ERRO NA CONSULTA
-            ============================================ */}
+        {/* ERRO NA CONSULTA */}
 
         {erroApi && (
 
@@ -2217,9 +2031,7 @@ export default function RelatorioTransacoesPage() {
 
         )}
 
-        {/* ============================================
-            INDICADORES PRINCIPAIS
-            ============================================ */}
+        {/* INDICADORES PRINCIPAIS */}
 
         <section
           className={`mb-10 grid gap-5 ${
@@ -2244,9 +2056,7 @@ export default function RelatorioTransacoesPage() {
 
         </section>
 
-        {/* ============================================
-            INDICADORES COMPLEMENTARES
-            ============================================ */}
+        {/* INDICADORES COMPLEMENTARES */}
 
         {consultarBaseLocal && (
 
@@ -2270,9 +2080,7 @@ export default function RelatorioTransacoesPage() {
 
         )}
 
-        {/* ============================================
-            INDICADORES COMPLEMENTARES INDISPONÍVEIS
-            ============================================ */}
+        {/* INDICADORES COMPLEMENTARES INDISPONÍVEIS */}
 
         {!consultarBaseLocal && (
 
@@ -2297,15 +2105,11 @@ export default function RelatorioTransacoesPage() {
 
         )}
 
-        {/* ============================================
-            GRÁFICOS DO RELATÓRIO
-            ============================================ */}
+        {/* GRÁFICOS DO RELATÓRIO */}
 
         <section className="grid grid-cols-[1fr_2fr] gap-4">
 
-          {/* ==========================================
-              GRÁFICO DE ROSCA
-              ========================================== */}
+          {/* GRÁFICO DE ROSCA */}
 
           <div className="rounded-lg bg-card px-5 py-7 shadow-sm">
 
@@ -2346,7 +2150,7 @@ export default function RelatorioTransacoesPage() {
                 className="flex h-[300px] items-center justify-center text-center text-sm text-gray-500"
               >
 
-                {erroApi
+                {!consultarBaseLocal && erroApi
                   ? "Dados indisponíveis."
                   : "Carregando..."}
 
@@ -2356,9 +2160,7 @@ export default function RelatorioTransacoesPage() {
 
           </div>
 
-          {/* ==========================================
-              GRÁFICO DE BARRAS
-              ========================================== */}
+          {/* GRÁFICO DE BARRAS */}
 
           <div className="min-w-0 bg-card px-7 py-7">
 
@@ -2385,7 +2187,7 @@ export default function RelatorioTransacoesPage() {
                   className="flex h-[280px] items-center justify-center text-center text-sm text-gray-500"
                 >
 
-                  {erroApi
+                  {!consultarBaseLocal && erroApi
                     ? "Dados indisponíveis."
                     : "Carregando..."}
 
@@ -2399,9 +2201,7 @@ export default function RelatorioTransacoesPage() {
 
         </section>
 
-        {/* ============================================
-            DISTRIBUIÇÃO DAS TRANSAÇÕES POR TIPO
-            ============================================ */}
+        {/* DISTRIBUIÇÃO DAS TRANSAÇÕES POR TIPO */}
 
         {!consultarBaseLocal &&
           dadosApiCarregados && (
@@ -2458,23 +2258,17 @@ export default function RelatorioTransacoesPage() {
                           className="h-[60px] border-b border-gray-100 text-preto hover:bg-gray-50"
                         >
 
-                          {/* TIPO */}
-
                           <td className="px-4 text-left font-medium">
 
                             {item.rotulo}
 
                           </td>
 
-                          {/* QUANTIDADE */}
-
                           <td className="px-4 font-semibold">
 
                             {item.quantidade}
 
                           </td>
-
-                          {/* PARTICIPAÇÃO */}
 
                           <td className="px-4 font-medium">
 
@@ -2521,11 +2315,9 @@ export default function RelatorioTransacoesPage() {
 
             </section>
 
-          )}
+        )}
 
-        {/* ============================================
-            ORIENTAÇÕES FUNCIONAIS
-            ============================================ */}
+        {/* ORIENTAÇÕES FUNCIONAIS */}
 
         <div className="mt-4 space-y-1 text-xs text-gray-600">
 
@@ -2549,11 +2341,22 @@ export default function RelatorioTransacoesPage() {
 
           )}
 
+          {consultarBaseLocal && (
+
+            <p className="text-gray-500">
+
+              Ambiente acadêmico — dados de exemplo.
+              Os indicadores deste relatório não incluem
+              os registros da API.
+              Não destinado ao uso clínico.
+
+            </p>
+
+          )}
+
         </div>
 
-        {/* ============================================
-            BOTÃO VOLTAR
-            ============================================ */}
+        {/* BOTÃO VOLTAR */}
 
         <div className="mt-10 flex justify-end">
 
