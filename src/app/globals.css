@@ -102,3 +102,11 @@
     animation: none;
   }
 }
+/* Telas internas no celular: a barra do topo do menu (id "barra-mobile", veja Sidebar.tsx) é fixa
+   e fica fora do fluxo da página. Este espaço (3,5rem = altura da barra) empurra o conteúdo para baixo dela.
+   Só vale em páginas que têm a barra, então a home e o portal do doador não são afetados. */
+@media (width < 48rem) {
+  body:has(#barra-mobile) {
+    padding-top: 3.5rem;
+  }
+}

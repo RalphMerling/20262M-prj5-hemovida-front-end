@@ -96,7 +96,7 @@ export function PortalProvider({ children }: { children: ReactNode }) {
     <PortalContext.Provider value={{ ...estado.dados, lerAviso }}>
       <div className="min-h-screen bg-cinza-azulado">
         <CabecalhoPortal avisos={estado.dados.avisos} naoLidas={estado.dados.naoLidas} aoLerAviso={lerAviso} />
-        <main className="mx-auto max-w-7xl px-8 pb-12">{children}</main>
+        <main className="mx-auto max-w-7xl px-4 pb-12 sm:px-8">{children}</main>
       </div>
     </PortalContext.Provider>
   );

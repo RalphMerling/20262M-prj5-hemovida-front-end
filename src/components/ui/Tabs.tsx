@@ -14,7 +14,7 @@ interface TabsProps<T extends string> {
 // Abas de texto (Aguardando triagem / Coletas concluídas). A página guarda qual está ativa.
 export function Tabs<T extends string>({ abas, ativa, aoMudar }: TabsProps<T>) {
   return (
-    <div role="tablist" className="flex gap-5">
+    <div role="tablist" className="flex flex-wrap gap-x-5 gap-y-2">
       {abas.map((aba) => {
         const ativo = aba.id === ativa;
         return (
