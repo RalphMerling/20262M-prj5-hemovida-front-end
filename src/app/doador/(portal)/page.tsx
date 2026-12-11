@@ -19,8 +19,10 @@ export default function PortalDoadorPage() {
   const ultimaDoacao = historico[0]?.data; // a lista vem da mais nova para a mais antiga. Vazia = nunca doou.
   const totalDoacoes = historico.length;
 
+  // grid-cols-1 + [&>*]:min-w-0: no celular a coluna é uma só e os cards podem encolher
+  // (sem isso a grade cresce até o card mais largo e estoura a tela).
   return (
-    <div className="grid gap-6 lg:grid-cols-[3fr_1.25fr_1fr]">
+    <div className="grid grid-cols-1 gap-6 lg:grid-cols-[3fr_1.25fr_1fr] [&>*]:min-w-0">
       {ultimaDoacao ? (
         <BannerObrigado nome={doador.doador_nome} genero={doador.doador_genero} />
       ) : (

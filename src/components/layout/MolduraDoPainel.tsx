@@ -38,7 +38,7 @@ export function MolduraDoPainel({ children }: { children: ReactNode }) {
   return (
     <div className="flex min-h-screen">
       <Sidebar itens={itens} usuario={{ nome: sessao.nome, cargo: CARGO_POR_PERFIL[sessao.perfil] }} />
-      <main className="min-w-0 flex-1 bg-cinza-azulado px-8 py-8">{children}</main>
+      <main className="min-w-0 flex-1 bg-cinza-azulado px-4 py-6 sm:px-8 sm:py-8">{children}</main>
     </div>
   );
 }

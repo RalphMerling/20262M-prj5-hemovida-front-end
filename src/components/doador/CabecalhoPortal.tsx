@@ -47,10 +47,10 @@ export function CabecalhoPortal({ avisos, naoLidas, aoLerAviso }: CabecalhoPorta
   }, [avisosAbertos]);
 
   return (
-    <header className="mx-auto flex max-w-7xl items-center justify-between px-8 py-5">
-      <Logo />
+    <header className="mx-auto flex max-w-7xl items-center justify-between gap-2 px-4 py-4 sm:px-8 sm:py-5">
+      <Logo className="text-2xl sm:text-3xl" />
 
-      <div className="flex items-center gap-3">
+      <div className="flex items-center gap-2 sm:gap-3">
         <Link
           href="/doador/perfil"
           aria-label="Meu perfil"
@@ -89,7 +89,7 @@ export function CabecalhoPortal({ avisos, naoLidas, aoLerAviso }: CabecalhoPorta
         <button
           type="button"
           onClick={sair}
-          className="ml-2 flex cursor-pointer items-center gap-1.5 text-sm font-semibold text-vermelho-1"
+          className="ml-1 flex cursor-pointer items-center gap-1.5 text-sm font-semibold text-vermelho-1 sm:ml-2"
         >
           Sair
           <LogOut size={16} aria-hidden />
